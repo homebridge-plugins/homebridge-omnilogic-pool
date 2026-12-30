@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.4] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
 ### Added
 
 - **A spillover switch, as an experiment.** If your controller supports letting
