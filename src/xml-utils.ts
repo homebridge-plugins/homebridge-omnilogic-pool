@@ -359,6 +359,19 @@ export function collectTelemetryNodes(
   return byId;
 }
 
+/**
+ * The status of each thing by its ID, with the controller itself under 0. The
+ * cloud gives the controller the site's number instead, and something without
+ * an ID of its own, such as a CSAD that isn't there, can also come as 0.
+ */
+export function statusById(root: any): Map<number, any> {
+  const byId = collectTelemetryNodes(root);
+  const [yard] = [deepFind(root, 'Backyard')].flat();
+  if (yard) byId.set(0, yard);
+  else byId.delete(0);
+  return byId;
+}
+
 function collectArray(node: any, key: string): any[] {
   if (!node || typeof node !== 'object') return [];
   const direct = node[key];

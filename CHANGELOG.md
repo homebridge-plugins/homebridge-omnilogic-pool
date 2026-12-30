@@ -38,6 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Service mode and the air temperature are read correctly.** Beta 2 looked
+  for them in the wrong place in Hayward's reply, so equipment could be turned on
+  during a service and the air temperature stayed empty. Found on a real
+  controller.
 - A scene that turns a light on no longer turns it off again when it also
   includes the switch of a show that is playing. (#19)
 - **A wrong setting no longer stops Homebridge.** This happened when an
