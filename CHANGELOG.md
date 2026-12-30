@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.1] - 2026-12-30
+
+**A test version.** Everything here was tested on a simulated controller, not
+on real pool equipment. If you try it, please report what works and what
+doesn't, along with your light's model from the Homebridge log.
+
 ### Changed
 
 - **Fire pits and other fire features can no longer be turned on** from Apple
@@ -23,21 +29,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also set a lower maximum for the pool and the spa. If the heater is set
   above your maximum, turning it on lowers it first. (#32)
 - The log sums up the tiles it added and names equipment it can't control yet.
-
-### Security
-
-- Debug logs now hide every value the plugin doesn't recognize. Before, your
-  address, phone number or site name could appear in them. If you posted a log
-  publicly, check it. (#30)
-
-## [1.2.0-beta.1] - 2026-12-30
-
-**A test version.** Everything here was tested on a simulated controller, not
-on real pool equipment. If you try it, please report what works and what
-doesn't, along with your light's model from the Homebridge log.
-
-### Added
-
 - **Pick your light's color or show.** Choose favorites under *Light Colors
   and Shows* in the plugin settings, and each becomes a switch you can use in
   the Home app, with Siri, in scenes and in automations. (#19)
@@ -53,6 +44,12 @@ doesn't, along with your light's model from the Homebridge log.
 - Updated the XML parser (fast-xml-parser 5), clearing the remaining security
   advisory in what gets installed. (#22)
 - Water features driven by a valve should no longer always show as off.
+
+### Security
+
+- Debug logs now hide every value the plugin doesn't recognize. Before, your
+  address, phone number or site name could appear in them. If you posted a log
+  publicly, check it. (#30)
 
 ## [1.1.0] - 2026-12-30
 
