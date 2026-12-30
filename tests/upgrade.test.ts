@@ -23,8 +23,9 @@ const { PlatformAccessory: Accessory } = require(
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 type Tile = PlatformAccessory<AccessoryContext>;
-const services = (tile: Tile) =>
-  tile.services.map((s) => `${s.UUID} ${s.subtype ?? ''}`).sort();
+/** Each service, and everything Apple Home can use in it. */
+const services = (tile: Tile) => tile.services.flatMap((s) =>
+  ['service', ...s.characteristics.map((c) => c.displayName)].map((what) => `${s.UUID} ${s.subtype ?? ''} ${what}`));
 const facts = (tile: Tile) => ({ UUID: tile.UUID, name: tile.displayName, services: services(tile) });
 
 describe('tiles made by an earlier version', () => {
@@ -33,7 +34,12 @@ describe('tiles made by an earlier version', () => {
       const saved = JSON.parse(readFileSync(`tests/caches/${version}.json`, 'utf8'));
       const tiles: Tile[] = saved.map((s: unknown) => Accessory.deserialize(s));
       const before = tiles.map(facts);
-      use();
+      if (version === '1.2.0-beta.1') {
+        // So that this also covers light shows and brightness.
+        assert.ok(before.some((t) => t.services.some((s) => /show/i.test(s))));
+        assert.ok(before.some((t) => t.services.some((s) => s.endsWith('Brightness'))));
+      }
+      use(version === '1.2.0-beta.1' ? { lightShows: ['USA', 'Twilight'] } : {});
       cloud.msp = BIG_POOL;
       const removed: string[] = [];
       hb.on('unregisterPlatformAccessories' as any, (list: Tile[]) =>

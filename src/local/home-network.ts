@@ -252,7 +252,7 @@ export class HomeNetwork implements PoolApi {
       throw new BreakError(
         `Hayward is down and asked for a longer break, and the controller can't be used on your home network. ${why}`,
         BREAK_RETRY_MS,
-        'not sent',
+        this.stayAwayUntil,
       );
     }
   }

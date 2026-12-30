@@ -132,7 +132,7 @@ export class OmniLogicApi {
         'OmniLogic: the site has no controller ID. Hayward answered:\n' +
           this.describe(xml).slice(0, 1000),
       );
-      throw new Error('Hayward sent no controller ID.');
+      throw new UnreadableError('Hayward sent no controller ID.');
     }
     return ids;
   }
@@ -153,7 +153,7 @@ export class OmniLogicApi {
     if (topology.bows.length === 0) {
       // Accepting this would unregister every accessory, and with them the
       // user's rooms, scenes and automations. Fail so discovery retries.
-      throw new Error('Hayward sent a description of your pool without any pool or spa in it.');
+      throw new UnreadableError('Hayward sent a description of your pool without any pool or spa in it.');
     }
     return topology;
   }

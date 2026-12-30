@@ -34,7 +34,7 @@ import { SpilloverAccessory } from './accessories/spillover-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
-import { BreakError, RefusedError, SignInError } from './errors';
+import { BreakError, HaywardError, RefusedError, SignInError } from './errors';
 import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
 import { F_MAX, F_MIN, fireReason, isServiced, usableRange } from './safety';
 import { spilloverPump } from './spillover';
@@ -58,6 +58,10 @@ const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillove
 
 /** Not at every reading, which would wear out an SD card. */
 const REPORT_EVERY_MS = 60 * 60_000;
+
+/** For the report, which must be safe to post: only what the plugin wrote itself. */
+const problemOf = (err: any): string =>
+  err instanceof HaywardError ? err.message : `Something went wrong in the plugin (${err?.name}).`;
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -330,9 +334,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private printedProblem = false;
   private reportSavedAt = 0;
+  /** Why the pool status can't be loaded now. */
+  private statusProblem?: string;
+
+  private get isReportOld(): boolean {
+    return Date.now() - this.reportSavedAt >= REPORT_EVERY_MS;
+  }
 
   /** Keep the latest report for the settings page. */
-  private makeReport(problem?: string): string {
+  private makeReport(problem = this.statusProblem): string {
     const report = supportReport({
       versions: {
         plugin: version,
@@ -397,24 +407,28 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       // For sign-in, the session keeps to its own waits.
       if (err.retryInMs && !(err instanceof SignInError)) this.askedToWaitUntil = this.pollNotBefore;
       // Say it once per outage, not on every poll.
-      if (!this.telemetryFailing) {
+      const isNew = !this.telemetryFailing;
+      this.statusProblem = problemOf(err);
+      if ((isNew || this.isReportOld) && !this.shuttingDown) this.makeReport();
+      if (isNew) {
         this.telemetryFailing = true;
         const log = err instanceof SignInError ? this.realLog : this.log;
         log.warn(
           `OmniLogic: could not get the latest pool status. ${err.message} Tiles show No Response if this lasts more than about two minutes.`,
         );
-        this.makeReport(err.message);
       }
       throw err;
     }
     this.pollFailures = 0;
     this.pollNotBefore = 0;
-    if (this.telemetryFailing) {
+    const isBack = this.telemetryFailing;
+    this.statusProblem = undefined;
+    if (isBack) {
       this.telemetryFailing = false;
       this.log.info('OmniLogic: pool status is up to date again.');
     }
     this.broadcast(snap);
-    if (this.topology && Date.now() - this.reportSavedAt >= REPORT_EVERY_MS) this.makeReport();
+    if (isBack || this.isReportOld) this.makeReport();
     // Not awaited: slow alarms must not hold up the pool status.
     void this.checkAlarms();
   }
@@ -439,7 +453,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
    */
   private discoverWithBackoff(): void {
     let attempt = 0;
-    let saidBreak = false;
+    let failures = 0;
+    let said = '';
     const run = async () => {
       if (this.shuttingDown) return;
       try {
@@ -451,15 +466,16 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         const delay = isBreak
           ? err.retryInMs!
           : Math.max(Math.min(5_000 * 2 ** attempt, 300_000), err.retryInMs ?? 0);
-        if (isBreak && saidBreak) {
-          this.retryTimer = setTimeout(run, delay);
-          return;
-        }
-        saidBreak = isBreak;
+        this.retryTimer = setTimeout(run, delay);
+        failures += 1;
         if (!isBreak) attempt += 1;
+        // Once per break and reason, not every half a minute.
+        const news = isBreak ? `${err.until} ${err.message}` : '';
+        const isNews = !isBreak || news !== said;
+        said = news;
         // Sign-in problems need the owner, so they show even with logs off.
         const log = err instanceof SignInError ? this.realLog : this.log;
-        log.error(
+        if (isNews) log.error(
           `OmniLogic: could not load your pool. ${err.message}` +
             // A rejected password already says how long it waits.
             (err.message.includes('before it tries again')
@@ -467,9 +483,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
               : ` Trying again in ${Math.round(delay / 1000)} seconds.`),
         );
         // One failed try at startup says little; wait for the full report.
-        const report = this.makeReport(err.message);
-        if (err instanceof SignInError || attempt >= 3) this.printReport(report, err.message);
-        this.retryTimer = setTimeout(run, delay);
+        if (!isNews && failures !== 3 && !this.isReportOld) return;
+        const report = this.makeReport(problemOf(err));
+        if (err instanceof SignInError || failures >= 3) this.printReport(report, err.message);
       }
     };
     run();
@@ -859,7 +875,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     if (this.otherSite.count >= 3 && Date.now() - this.otherSite.since >= 15 * 60_000) {
       return ids[0];
     }
-    throw new Error(
+    throw new HaywardError(
       'Hayward listed a different pool than before. If this lasts 15 minutes, the plugin switches to it.',
     );
   }

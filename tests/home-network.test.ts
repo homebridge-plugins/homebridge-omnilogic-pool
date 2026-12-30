@@ -339,10 +339,12 @@ describe('when Hayward can\'t be reached (#64)', () => {
       pool.down = true;
       const hayward = goOnBreak();
       hb.signalShutdown();
-      restart(HOME);
+      restart({ ...HOME, printSupportReport: true });
       await launch();
       await pass(12 * MIN);
       assert.ok(logged('could not load your pool').length <= 2, logs.join('\n'));
+      // Asked for, and still not loaded after some tries.
+      assert.equal(logged('support report').length, 1);
       pool.down = false;
       await pass(MIN);
       assert.equal(route(), 'home');

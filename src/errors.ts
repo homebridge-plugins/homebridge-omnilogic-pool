@@ -22,7 +22,11 @@ export class RefusedError extends HaywardError {}
 export class UnreadableError extends HaywardError {}
 
 /** Hayward asked for a long break and the home network doesn't work either. Worth another look soon. */
-export class BreakError extends HaywardError {}
+export class BreakError extends HaywardError {
+  constructor(message: string, retryInMs: number, /** When the break ends. */ readonly until: number) {
+    super(message, retryInMs, 'not sent');
+  }
+}
 
 /** The account can't be used right now. Logged even with logs off. */
 export class SignInError extends HaywardError {}
