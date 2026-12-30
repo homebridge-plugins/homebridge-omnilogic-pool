@@ -129,6 +129,17 @@ export abstract class BaseAccessory {
     return this.running ? -1 : this.offTimer.starts;
   }
 
+  /** A theme that Apple Home started is turning this on. */
+  startOffTimer(): void {
+    this.offTimer.start();
+  }
+
+  /** A theme is about to turn this off. Call the result if that is accepted. */
+  markOffTimer(): () => void {
+    const starts = this.offTimerMark();
+    return () => this.offTimer.offAccepted(starts);
+  }
+
   checkOffTimer(): void {
     // Not known yet whether its tile was hidden, which decides what to do.
     const isUnclear = !this.ctx.checked && !this.leaving;
@@ -155,7 +166,7 @@ export abstract class BaseAccessory {
 
   /** Never show a guessed "off" for something that can heat or run dry. */
   private get mustBeSure(): boolean {
-    return ['heater', 'filter', 'pump', 'spillover'].includes(this.ctx.kind);
+    return ['heater', 'filter', 'pump', 'spillover', 'theme'].includes(this.ctx.kind);
   }
 
   protected readValue<T>(source: OptimisticValue<T>): T {

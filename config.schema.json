@@ -284,7 +284,27 @@
       "controllerAddress": {
         "title": "Controller Address (Optional)",
         "type": "string",
-        "description": "You can leave this empty. With your controller's IP address, such as 192.168.1.50, the plugin can use your home network when Hayward can't be reached. Keep the controller off guest networks, and never forward its port on your router. Not confirmed on a real controller yet."
+        "description": "You can leave this empty. With your controller's IP address, such as 192.168.1.50, the plugin can use your home network when Hayward can't be reached, and can show themes. Keep the controller off guest networks, and never forward its port on your router. Not confirmed on a real controller yet."
+      },
+      "themes": {
+        "title": "Themes",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "title": "Theme ID",
+              "type": "integer",
+              "minimum": 1
+            },
+            "name": {
+              "title": "Name at the Controller",
+              "type": "string",
+              "description": "If the controller later has another theme with this ID, it can't be turned on by mistake."
+            }
+          }
+        },
+        "description": "Themes to show as switches. Not yet tried on a real controller. They need the controller address. A theme can start pumps and heaters. To find yours, press Check on the first page. If you add a theme here, the log lists them all once the controller answers."
       }
     }
   },
@@ -368,11 +388,20 @@
     },
     {
       "type": "fieldset",
-      "title": "Home Network (Optional)",
+      "title": "Home Network and Themes (Optional)",
       "expandable": true,
       "expanded": false,
       "items": [
-        "controllerAddress"
+        "controllerAddress",
+        {
+          "key": "themes",
+          "type": "array",
+          "buttonText": "Add a Theme",
+          "items": [
+            "themes[].id",
+            "themes[].name"
+          ]
+        }
       ]
     },
     {

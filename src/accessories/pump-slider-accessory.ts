@@ -5,7 +5,7 @@ import { isPriming, pumpSpeedToUse } from './switch-accessory';
 import { isEquipmentOn, saysOn } from '../status';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
-import { Deadline } from '../settings';
+import { Deadline, nextTap } from '../settings';
 
 /** Wait this long for the finger to stop moving before sending a speed. */
 const SETTLE_MS = 600;
@@ -22,6 +22,7 @@ export class PumpSliderAccessory extends BaseAccessory {
   /** The speed to send next, or null if an "off" came after it. */
   private wanted: number | null = null;
   private nextSend: Promise<void> | null = null;
+  private tappedAt = 0;
 
   protected setup(): void {
     const { Service: S, Characteristic: C } = this.platform;
@@ -120,12 +121,14 @@ export class PumpSliderAccessory extends BaseAccessory {
 
   private queue(speed: number): Promise<void> {
     this.wanted = speed;
+    this.tappedAt = nextTap();
     this.nextSend ??= new Promise((resolve) => setTimeout(resolve, SETTLE_MS)).then(() => {
       this.nextSend = null;
       const next = this.wanted;
       this.wanted = null;
       if (next === null) return;
-      return this.runSet((deadline) => this.send(next, deadline));
+      const order = this.tappedAt;
+      return this.runSet((deadline) => this.send(next, Object.assign(deadline, { order })));
     });
     return this.nextSend;
   }

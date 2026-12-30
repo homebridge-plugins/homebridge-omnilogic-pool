@@ -15,7 +15,7 @@ const PLAIN_SETTINGS = [
 ] as const;
 const LIST_SETTINGS = [
   'lightShows', 'hideEquipmentIds', 'pumpSliderEquipmentIds', 'notFireEquipmentIds', 'offTimers',
-  'spilloverIds',
+  'spilloverIds', 'themes',
 ] as const;
 
 export interface ReportInput {

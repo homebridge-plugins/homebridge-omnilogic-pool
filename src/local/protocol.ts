@@ -35,6 +35,7 @@ export const Type = {
   requestTelemetry: 300,
   setLightShow: 308,
   setSpillover: 311,
+  runGroup: 317,
   ack: 1002,
   configuration: 1003,
   telemetry: 1004,

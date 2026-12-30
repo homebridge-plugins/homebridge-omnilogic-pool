@@ -1,5 +1,19 @@
 <link rel="stylesheet" href="page.css">
 
+<header id="brand">
+  <!-- The same drawing as assets/logo.svg. -->
+  <svg viewBox="0 0 512 512" width="56" height="56" aria-hidden="true">
+    <defs><clipPath id="olp-logo-pool"><rect x="48" y="176" width="416" height="256" rx="128"/></clipPath></defs>
+    <rect width="512" height="512" rx="112" fill="#2272C3"/>
+    <rect x="48" y="176" width="416" height="256" rx="128" fill="#073763"/>
+    <path d="M120 366V104a25 25 0 0 1 50 0M212 366V104a25 25 0 0 1 50 0M120 236H212M120 290H212" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+    <path clip-path="url(#olp-logo-pool)" d="M32 332q24-28 48 0t48 0 48 0 48 0 48 0 48 0 48 0 48 0 48 0V448H32Z" fill="#0B8FB3"/>
+    <rect x="48" y="176" width="416" height="256" rx="128" fill="none" stroke="#fff" stroke-width="26"/>
+    <circle cx="336" cy="304" r="86" fill="#FFC52E" stroke="#073763" stroke-width="16"/>
+  </svg>
+  <span>Your pool in Apple Home</span>
+</header>
+
 <main id="simple">
   <form id="login">
     <p>Sign in with the email and password you use in the OmniLogic app.</p>
@@ -19,8 +33,8 @@
   <section id="found" aria-labelledby="count" hidden></section>
 
   <details id="home">
-    <summary>If the internet goes down (optional)</summary>
-    <p>You can leave this empty. With your controller’s address, the plugin can use your home network when Hayward can’t be reached.</p>
+    <summary>If the internet goes down, and themes (optional)</summary>
+    <p>You can leave this empty. With your controller’s address, the plugin can use your home network when Hayward can’t be reached. Themes need it too.</p>
     <label for="address" class="form-label">Controller address</label>
     <div class="row-of-two">
       <input id="address" class="form-control" type="text" placeholder="192.168.1.50" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="address-help">
@@ -28,6 +42,7 @@
     </div>
     <div id="address-help" class="hint">Your router lists it. Give the controller a fixed address there. Not confirmed on a real controller yet.</div>
     <div id="check-message" role="status"></div>
+    <div id="themes"></div>
   </details>
   <div id="removed" role="alert"></div>
 

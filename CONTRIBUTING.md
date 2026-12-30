@@ -33,6 +33,7 @@ src/
   omnilogic-api.ts     # Messages to and from Hayward
   pool-api.ts          # What the tiles need, whichever way it is sent
   local/               # The same over the home network, loaded only with an address
+  theme-tiles.ts       # Tiles for themes, loaded only when one is chosen
   check-controller.ts  # The Check button on the settings page
   session.ts           # Signing in, and how often
   token-store.ts       # Saves the session (readable only by its owner)
@@ -127,6 +128,10 @@ No code was copied. Where they differ, or say nothing:
   the Python project and the SDK. The Python project calls its second parameter
   `Enabled` with the alias `Data`; the SDK calls it `data`. The plugin follows the
   Python project, and only sends "off".
+- **Themes** are called groups: `RunGroupCmd`, type 317, with `GroupID` and `Data`.
+  Only the SDK reads what is inside one. The names of the parameters in there are
+  an assumption, so anything else makes a theme off only. Nobody has written down
+  whether "off" turns off everything in it.
 - **Spillover** is `SetUISpilloverCmd`, type 311, in both, with `Speed` in the
   Python project and `data` in the SDK. The SDK warns that a valve can be plumbed in
   reverse. The plugin only sends speed 0.
