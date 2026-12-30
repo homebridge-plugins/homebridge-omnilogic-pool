@@ -7,16 +7,25 @@ let last = null;
 
 const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
 const degrees = (f, units) => `${Math.round(units === 'C' ? ((f - 32) * 5) / 9 : f)}°`;
-const time = (at) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const time = (at) => {
+  const date = new Date(at);
+  const isToday = date.toDateString() === new Date().toDateString();
+  // Yesterday's 5:00 must not look like today's.
+  const day = isToday ? {} : { weekday: 'short', month: 'short', day: 'numeric' };
+  return date.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
+};
 
 function describe(item, state) {
   const was = state.status === 'old' ? 'Was ' : '';
+  if (item.doing === 'paused') return `${was}${was ? 'paused' : 'Paused'} by the controller`;
   if (item.on === undefined) return 'Not known';
   const more = [];
+  if (item.doing) more.push(item.doing);
+  if (item.heating) more.push(item.on ? 'heating' : 'but still heating');
   if (item.on && item.speed) more.push(`${item.speed}%`);
   if (item.on && item.show) more.push(item.show);
   if (item.on && item.targetF) more.push(`set to ${degrees(item.targetF, state.units)}`);
-  if (item.on && item.offAt && !was) more.push(`off at ${time(item.offAt)}`);
+  if (item.on && item.offAt && !was) more.push(item.offAt > state.now ? `off at ${time(item.offAt)}` : 'turning off');
   const word = item.on ? 'on' : 'off';
   return [was ? was + word : word[0].toUpperCase() + word.slice(1), ...more].join(', ');
 }

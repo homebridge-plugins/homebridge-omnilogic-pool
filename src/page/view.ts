@@ -1,7 +1,7 @@
 import { showsForLight } from '../light-shows';
 import type { TelemetrySnapshot } from '../omnilogic-api';
 import { fireReason, isServiced } from '../safety';
-import { isLightOff, saysOn } from '../status';
+import { isLightOff, isWindingDown, saysOn } from '../status';
 import type { BackyardTopology, BodyOfWater, EquipmentRef, LightRef } from '../xml-utils';
 
 /**
@@ -20,6 +20,8 @@ export interface PageItem {
   /** Heaters: what it is set to, in °F, and whether it burns right now. */
   targetF?: number;
   heating?: boolean;
+  /** Pumps: what the controller is doing with it, if that isn't simply on or off. */
+  doing?: 'priming' | 'paused' | 'stopping';
   /** Lights: the color or show it plays. */
   show?: string;
   /** When the plugin turns it off. */
@@ -59,6 +61,8 @@ export interface PageSource {
   hiddenIds: ReadonlySet<number>;
   notFireIds: ReadonlySet<number>;
   offAt: ReadonlyMap<number, number>;
+  /** Equipment that was known to be a flame before, if a reply leaves that out. */
+  fireIds: ReadonlySet<number>;
 }
 
 const num = (value: unknown): number | undefined => {
@@ -73,6 +77,14 @@ const inRange = (value: unknown, min: number, max: number): number | undefined =
 /** Keeps the last water temperatures, because a still pump measures nothing. */
 export class PageView {
   private readonly lastTemps = new Map<number, { f: number; at: number }>();
+
+  /** Call this for every status, whether or not anyone looks at the page. */
+  note(snap: TelemetrySnapshot): void {
+    for (const [id, node] of snap.byId) {
+      const f = measuredF(node);
+      if (f !== undefined) this.lastTemps.set(id, { f, at: snap.timestamp });
+    }
+  }
 
   read(source: PageSource): PageState {
     const { topology, snap } = source;
@@ -92,7 +104,9 @@ export class PageView {
       seenAt: snap.timestamp,
       pool: topology.backyardName,
       airF: air === -1 ? undefined : air,
-      waters: topology.bows.map((bow) => this.water(bow, snap)),
+      waters: topology.bows
+        .filter((bow) => !source.hiddenIds.has(bow.systemId))
+        .map((bow) => this.water(bow, snap)),
       items: topology.bows
         .flatMap((bow) => itemsOf(bow, snap, source))
         .filter((item) => !source.hiddenIds.has(item.id)),
@@ -100,24 +114,25 @@ export class PageView {
   }
 
   private water(bow: BodyOfWater, snap: TelemetrySnapshot): PageWater {
-    const node = snap.byId.get(bow.systemId);
     const water = { id: bow.systemId, name: bow.name, isSpa: bow.type === 'BOW_SPA' };
-    // The controller reports -1 while no water flows past the sensor, or keeps
-    // its last value and says that nothing flows.
-    const tempF = inRange(node?.['@_waterTemp'], 1, 140);
-    const flows = num(node?.['@_flow']) !== 0;
-    if (tempF !== undefined && flows) {
-      this.lastTemps.set(bow.systemId, { f: tempF, at: snap.timestamp });
-      return { ...water, tempF };
-    }
+    const tempF = measuredF(snap.byId.get(bow.systemId));
+    if (tempF !== undefined) return { ...water, tempF };
     const last = this.lastTemps.get(bow.systemId);
     return last ? { ...water, tempF: last.f, tempFrom: last.at } : water;
   }
 }
 
+/**
+ * The controller reports -1 while no water flows past the sensor, or keeps its
+ * last value and says that nothing flows.
+ */
+const measuredF = (node: any): number | undefined =>
+  num(node?.['@_flow']) === 0 ? undefined : inRange(node?.['@_waterTemp'], 1, 140);
+
 function itemsOf(bow: BodyOfWater, snap: TelemetrySnapshot, source: PageSource): PageItem[] {
   const item = (kind: PageItem['kind'], e: EquipmentRef, more: Partial<PageItem>, fallback: string): PageItem => {
-    const isFire = (kind === 'pump' || kind === 'relay') && !!fireReason(e, source.notFireIds);
+    const isFire = (kind === 'pump' || kind === 'relay') &&
+      (!!fireReason(e, source.notFireIds) || source.fireIds.has(e.systemId));
     const about: PageItem = {
       id: e.systemId,
       kind: isFire ? 'fire' : kind,
@@ -133,7 +148,9 @@ function itemsOf(bow: BodyOfWater, snap: TelemetrySnapshot, source: PageSource):
   const node = (e: EquipmentRef) => snap.byId.get(e.systemId);
   const pump = (e: EquipmentRef) => {
     const speed = inRange(node(e)?.['@_filterSpeed'] ?? node(e)?.['@_pumpSpeed'], 1, 100);
-    return item('pump', e, e.variableSpeed ? { speed } : {}, 'Pump');
+    const doing = pumpPhase(node(e));
+    // While it primes, it reports the speed of that and not the one it is set to.
+    return item('pump', e, { doing, speed: e.variableSpeed && doing !== 'priming' ? speed : undefined }, 'Pump');
   };
   return [
     ...bow.heaters.map((h) => item('heater', h, {
@@ -146,6 +163,13 @@ function itemsOf(bow: BodyOfWater, snap: TelemetrySnapshot, source: PageSource):
     ...bow.chlorinators.map((c) => item('chlorinator', c, {}, 'Chlorinator')),
     ...bow.relays.map((r) => item('relay', r, {}, 'Relay')),
   ];
+}
+
+function pumpPhase(node: any): PageItem['doing'] {
+  const state = num(node?.['@_filterState']);
+  if (state === 2 || state === 10) return 'priming';
+  if (state === 7) return 'paused';
+  return isWindingDown(node) ? 'stopping' : undefined;
 }
 
 function heaterOn(node: any): boolean | undefined {
@@ -162,7 +186,7 @@ function burning(heater: EquipmentRef, snap: TelemetrySnapshot): boolean | undef
 }
 
 function lightState(light: LightRef, node: any): Partial<PageItem> {
-  const state = num(node?.['@_lightState']);
+  const state = inRange(node?.['@_lightState'], 0, 7);
   if (state === undefined) return { on: undefined };
   const id = num(node?.['@_currentShow']);
   const show = showsForLight(light.type, !!light.v2).find((s) => s.id === id)?.name;

@@ -25,6 +25,7 @@ import {
 } from './omnilogic-api';
 import type { HomeNetwork } from './local/home-network';
 import type { PageServer } from './page/server';
+import type { PageView } from './page/view';
 import { ADDRESS_HINT, NotHereError, PoolApi, isAddress, readAddress } from './pool-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
@@ -77,6 +78,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   /** Null unless the owner turned the pool page on. */
   public page: PageServer | null = null;
+  private pageView: PageView | null = null;
 
   private pollTimer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
@@ -204,7 +206,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       // Loaded only here, so nobody without the page runs any of it.
       const [{ PageServer }, { PageView }] = await Promise.all([import('./page/server'), import('./page/view')]);
       if (this.shuttingDown) return;
-      const view = new PageView();
+      const view = (this.pageView = new PageView());
+      if (this.latestTelemetry) view.note(this.latestTelemetry);
+      const own = () => this.accessories
+        .map((a) => a.context)
+        .filter((c) => this.isOwn(c) && c.mspSystemId === this.mspSystemId && !SENSORS.has(c.kind));
       this.page = new PageServer({
         port,
         passcode,
@@ -214,14 +220,14 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           topology: this.topology,
           snap: this.latestTelemetry,
           isCurrent: this.isCurrent(this.latestTelemetry?.timestamp),
-          atHome: !!this.network?.isHome,
+          atHome: !!this.latestTelemetry?.fromHome,
           units: this.config.temperatureUnits === 'C' ? 'C' : 'F',
           hiddenIds: this.hiddenIds,
           notFireIds: this.notFireIds,
           offAt: new Map(
-            this.accessories.flatMap(({ context: c }) =>
-              c.offAt === undefined || SENSORS.has(c.kind) ? [] : [[c.equipmentId, c.offAt] as const]),
+            own().flatMap((c) => (c.offAt === undefined ? [] : [[c.equipmentId, c.offAt] as const])),
           ),
+          fireIds: new Set(own().filter((c) => c.fire).map((c) => c.equipmentId)),
         }),
       });
       await this.page.start();
@@ -459,6 +465,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private broadcast(snap: TelemetrySnapshot): void {
     this.latestTelemetry = snap;
+    this.pageView?.note(snap);
     this.checkServiceState(snap);
     for (const handler of this.handlers.values()) {
       try {

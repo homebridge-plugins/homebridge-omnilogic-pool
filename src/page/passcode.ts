@@ -3,9 +3,16 @@ import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 
 const PAIRED_MS = 90 * 24 * 60 * 60_000;
+/** For one phone or computer. */
 const FREE_GUESSES = 5;
 const FIRST_WAIT_MS = 30_000;
 const MAX_WAIT_MS = 15 * 60_000;
+/** For all together, so that many addresses are no way around it. */
+const GUESSES_PER_HOUR = 30;
+const HOUR_MS = 60 * 60_000;
+
+/** Not the time of day, which someone can set back. */
+export const clock = { now: (): number => performance.now() };
 
 const derive = (passcode: string, salt: string): Promise<Buffer> =>
   new Promise((resolve, reject) => {
@@ -19,8 +26,9 @@ const isSame = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqua
  * phone out, and nothing about phones has to be saved.
  */
 export class Passcode {
-  private wrong = 0;
-  private notBefore = 0;
+  private readonly guessers = new Map<string, { wrong: number; notBefore: number }>();
+  /** When wrong guesses were made in the last hour. */
+  private recent: number[] = [];
   private busy = false;
 
   private constructor(private readonly key: Buffer, private readonly salt: string) {}
@@ -42,22 +50,30 @@ export class Passcode {
   }
 
   /** A cookie value, how long to wait before another guess, or 0 for a wrong one. */
-  async pair(guess: string): Promise<string | number> {
-    const wait = this.notBefore - Date.now();
+  async pair(guess: string, from: string): Promise<string | number> {
+    const guesser = this.guessers.get(from) ?? { wrong: 0, notBefore: 0 };
+    this.recent = this.recent.filter((at) => clock.now() - at < HOUR_MS);
+    const wait = Math.max(
+      guesser.notBefore - clock.now(),
+      this.recent.length >= GUESSES_PER_HOUR ? this.recent[0] + HOUR_MS - clock.now() : 0,
+    );
     if (wait > 0) return wait;
     // One at a time, so that many at once are no way around the wait.
     if (this.busy) return 1000;
     this.busy = true;
     try {
       if (isSame(await derive(guess, this.salt), this.key)) {
-        this.wrong = 0;
+        this.guessers.delete(from);
         const start = `${Date.now() + PAIRED_MS}.${randomBytes(9).toString('hex')}`;
         return `${start}.${this.sign(start)}`;
       }
-      this.wrong += 1;
-      if (this.wrong < FREE_GUESSES) return 0;
-      const next = Math.min(FIRST_WAIT_MS * 2 ** (this.wrong - FREE_GUESSES), MAX_WAIT_MS);
-      this.notBefore = Date.now() + next;
+      this.recent.push(clock.now());
+      guesser.wrong += 1;
+      if (this.guessers.size >= 500) this.guessers.clear();
+      this.guessers.set(from, guesser);
+      if (guesser.wrong < FREE_GUESSES) return 0;
+      const next = Math.min(FIRST_WAIT_MS * 2 ** (guesser.wrong - FREE_GUESSES), MAX_WAIT_MS);
+      guesser.notBefore = clock.now() + next;
       return next;
     } finally {
       this.busy = false;

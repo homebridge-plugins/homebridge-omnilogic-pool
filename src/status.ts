@@ -14,8 +14,12 @@ export function saysOn(node: any): boolean | undefined {
   if (!node || Number(node['@_filterState']) === 7) return undefined;
   const relay = node['@_relayState'] ?? node['@_switchState'];
   if (relay !== undefined && ![0, 1, 2].includes(Number(relay))) return undefined;
-  const says = [relay, ...LEVELS.map((key) => node[`@_${key}`]), node['@_enable']];
-  return says.some((v) => v !== undefined && v !== '') ? isEquipmentOn(node) : undefined;
+  const says = [relay, ...LEVELS.map((key) => node[`@_${key}`]), node['@_enable']]
+    .filter((v) => v !== undefined && v !== '');
+  if (!says.length) return undefined;
+  if (isEquipmentOn(node)) return true;
+  // A word nobody knows is no proof that something is off.
+  return says.every((v) => /^(-?\d+(\.\d+)?|no|false|off)$/i.test(String(v))) ? false : undefined;
 }
 
 const OFF_STATES = new Set([0, 1, 7]);

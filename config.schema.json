@@ -290,7 +290,7 @@
         "title": "Pool Page",
         "type": "boolean",
         "default": false,
-        "description": "Opens a page on your home network that shows your pool on any phone or computer. It only shows; it can't change anything yet. It needs a passcode."
+        "description": "Opens a page on your home network that shows your pool on any phone or computer. It only shows; it can't change anything yet. It needs a passcode, and shows all your equipment except what you hide by its Equipment ID."
       },
       "poolPagePasscode": {
         "title": "Pool Page Passcode",
@@ -305,7 +305,7 @@
         "default": 8588,
         "minimum": 1024,
         "maximum": 65535,
-        "description": "Only change this if something else uses it. Never forward it on your router; away from home, use a VPN."
+        "description": "Only change this if something else uses it. Never forward it on your router or put it behind a tunnel; away from home, use a VPN."
       }
     }
   },

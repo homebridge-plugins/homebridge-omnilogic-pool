@@ -5,6 +5,7 @@ import net from 'node:net';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 
+import { Passcode, clock } from '../src/page/passcode';
 import { isHomeAddress, isHomeHost } from '../src/page/server';
 import { clearLogs, cloud, launch, logged, logs, platform, poll, storage, use, write, idle, hb } from './harness';
 
@@ -19,14 +20,18 @@ const freePort = () =>
       probe.close(() => resolve(free));
     });
   });
-const open = async (config = {}) => {
-  port = await freePort();
+const open = async (config: { poolPagePort?: number; [key: string]: unknown } = {}) => {
+  port = config.poolPagePort ?? await freePort();
   clearLogs();
   use({ showPoolPage: true, poolPagePasscode: PASSCODE, poolPagePort: port, ...config });
   await launch();
   // Making the key takes real time, and the plugin's clock stands still.
   const start = performance.now();
-  while (!logged('the pool page is').length && performance.now() - start < 10_000) await new Promise((r) => setImmediate(r));
+  while (!logged('the pool page is').length && performance.now() - start < 10_000) {
+    // It tries a busy port again after a while.
+    if (config.poolPagePort) mock.timers.tick(100);
+    await new Promise((r) => setImmediate(r));
+  }
 };
 
 interface Answer { status: number; headers: http.IncomingHttpHeaders; text: string; json: any }
@@ -54,6 +59,9 @@ const pair = (passcode: unknown = PASSCODE, headers = {}) =>
     headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}`, ...headers },
     body: JSON.stringify({ passcode }),
   });
+/** The page's own clock, which nobody can set back. */
+let later = 0;
+clock.now = () => performance.now() + later;
 const cookieOf = (a: Answer) => a.headers['set-cookie']![0].split(';')[0];
 const state = async (cookie?: string) => ask('/state', { headers: { Cookie: cookie ?? cookieOf(await pair()) } });
 const item = (a: Answer, name: string) => a.json.items.find((i: any) => i.name === name);
@@ -108,7 +116,7 @@ describe('who may see the pool page', () => {
     const page = await ask('/');
     assert.equal(page.status, 200);
     assert.match(String(page.headers['content-security-policy']), /default-src 'none'.*frame-ancestors 'none'/);
-    for (const cookie of ['', 'omnilogic-page=1', `omnilogic-page=${Date.now() + 1e9}.${'a'.repeat(18)}.${'b'.repeat(64)}`]) {
+    for (const cookie of ['', 'omnilogic-page=1', `omnilogic-page-${port}=${Date.now() + 1e9}.${'a'.repeat(18)}.${'b'.repeat(64)}`]) {
       const answer = await state(cookie);
       assert.equal(answer.status, 401);
       assert.deepEqual(answer.json, { error: 'passcode' });
@@ -129,9 +137,9 @@ describe('who may see the pool page', () => {
   it('keeps a phone paired over a restart, and signs it out with a new passcode', async () => {
     await open();
     const cookie = cookieOf(await pair());
-    await open();
+    await open({ poolPagePort: port });
     assert.equal((await state(cookie)).status, 200);
-    await open({ poolPagePasscode: 'a new passcode' });
+    await open({ poolPagePort: port, poolPagePasscode: 'a new passcode' });
     assert.equal((await state(cookie)).status, 401);
   });
 
@@ -144,15 +152,43 @@ describe('who may see the pool page', () => {
     const right = await pair();
     assert.equal(right.status, 429);
     assert.ok(Number(right.headers['retry-after']) >= 25);
+    assert.equal(logged('wrong passcode').length, 1);
+    mock.timers.setTime(Date.now() + 24 * 60 * 60_000);
+    assert.equal((await pair()).status, 429);
     assert.equal((await state(cookie)).status, 200);
-    mock.timers.setTime(Date.now() + 16 * 60_000);
+    later += 16 * 60_000;
     assert.equal((await pair()).status, 200);
+  });
+
+  it('has a limit for all guesses together, which one device can\'t reach', async () => {
+    const folder = path.join(storage, 'persist');
+    const lock = await Passcode.open(folder, PASSCODE);
+    for (let i = 0; i < 12; i++) {
+      await lock.pair('wrong', 'one');
+      later += 16 * 60_000;
+    }
+    assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'string');
+    for (let i = 0; i < 40; i++) await lock.pair('wrong', `device ${i}`);
+    assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'number');
+    later += 61 * 60_000;
+    assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'string');
+  });
+
+  it('stays open for others when one device opens many connections', async () => {
+    await open();
+    const idleOnes = Array.from({ length: 60 }, () => net.connect({ port, host: '127.0.0.1', localAddress: '127.0.0.2' }).on('error', () => undefined));
+    await new Promise((r) => idleOnes[59].once('close', r));
+    assert.equal((await ask('/')).status, 200);
+    idleOnes.forEach((s) => s.destroy());
   });
 
   it('refuses other websites, other names and proxies', async () => {
     await open();
     const cookie = cookieOf(await pair());
     assert.equal((await pair(PASSCODE, { Origin: 'http://evil.example' })).status, 403);
+    assert.equal((await pair(PASSCODE, { Origin: 'null' })).status, 403);
+    const without = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ passcode: PASSCODE }) };
+    assert.equal((await ask('/pair', without)).status, 200);
     assert.equal((await pair(PASSCODE, { 'Content-Type': 'text/plain' })).status, 400);
     for (const headers of [{ Host: 'evil.example' }, { Host: `pool.evil.example:${port}` }, { 'X-Forwarded-For': '8.8.8.8' }, { 'CF-Connecting-IP': '8.8.8.8' }]) {
       assert.equal((await ask('/state', { headers: { Cookie: cookie, ...headers } })).status, 403);
@@ -173,8 +209,8 @@ describe('who may see the pool page', () => {
   it('knows a home address and name from the internet', () => {
     for (const a of ['127.0.0.1', '::1', '::ffff:192.168.1.5', '10.1.2.3', '172.31.0.1', '100.100.1.1', 'fd00::1', 'fe80::1%eth0']) assert.ok(isHomeAddress(a), a);
     for (const a of ['8.8.8.8', '::ffff:8.8.8.8', '172.32.0.1', '100.128.0.1', '2001:db8::1', '', undefined, 'x']) assert.ok(!isHomeAddress(a), String(a));
-    for (const h of ['homebridge', 'homebridge.local:8588', '192.168.1.5:8588', '[::1]:8588', 'localhost']) assert.ok(isHomeHost(h), h);
-    for (const h of ['evil.com', 'evil.local.com', '8.8.8.8', '', undefined, 'a.b.local', '192.168.1.5.evil.com']) assert.ok(!isHomeHost(h), String(h));
+    for (const h of ['homebridge', 'homebridge.local:8588', '192.168.1.5:8588', '[::1]:8588', 'localhost', 'pi.lan', 'pi.home.arpa', 'my_pi.home', 'homebridge.local.:8588']) assert.ok(isHomeHost(h), h);
+    for (const h of ['evil.com', 'evil.local.com', '8.8.8.8', '', undefined, 'a.b.local', 'pi.lan.evil.com', '192.168.1.5.evil.com']) assert.ok(!isHomeHost(h), String(h));
   });
 
   it('saves only a random number, for its owner only, and never logs the passcode', async () => {
@@ -236,10 +272,14 @@ describe('what the pool page says', () => {
     await open();
     const cookie = cookieOf(await pair());
     const { seenAt } = (await state(cookie)).json;
+    // Nobody looks at the page while it gets warmer.
+    cloud.state.waterTemp = 88;
+    mock.timers.setTime(Date.now() + 30_000);
+    await poll();
     cloud.state.waterTemp = -1;
     mock.timers.setTime(Date.now() + 30_000);
     await poll();
-    assert.deepEqual((await state(cookie)).json.waters, [{ id: 1, name: 'Pool', isSpa: false, tempF: 85, tempFrom: seenAt }]);
+    assert.deepEqual((await state(cookie)).json.waters, [{ id: 1, name: 'Pool', isSpa: false, tempF: 88, tempFrom: seenAt + 30_000 }]);
   });
 
   it('shows fire as fire, a timer, service mode and what is hidden', async () => {
@@ -266,6 +306,48 @@ describe('what the pool page says', () => {
     answer = await state(cookie);
     assert.equal(item(answer, 'Pool Light').on, true);
     assert.equal(item(answer, 'Pool Light').offAt, now + 10 * 60_000);
+  });
+
+  it('says where the shown status came from, not which way is used now', async () => {
+    await open();
+    const cookie = cookieOf(await pair());
+    platform.latestTelemetry!.fromHome = true;
+    assert.equal((await state(cookie)).json.atHome, true);
+  });
+
+  it('keeps calling fire what was fire, and shows no timer of another pool', async () => {
+    cloud.state.relay = 1;
+    await open();
+    const cookie = cookieOf(await pair());
+    const tile = platform.accessories.find((a) => a.displayName === 'Waterfall')!.context;
+    tile.fire = true;
+    tile.offAt = Date.now() + 1000;
+    assert.equal(item(await state(cookie), 'Waterfall').kind, 'fire');
+    assert.equal(item(await state(cookie), 'Waterfall').offAt, tile.offAt);
+    tile.mspSystemId = 77;
+    assert.equal(item(await state(cookie), 'Waterfall').offAt, undefined);
+  });
+
+  it('says what a pump is doing, and hides a pool the owner hides', async () => {
+    cloud.state.filterSpeed = 100;
+    cloud.filterState = 2;
+    await open({ hideEquipmentIds: [1] });
+    const cookie = cookieOf(await pair());
+    assert.equal(item(await state(cookie), 'Filter Pump').doing, 'priming');
+    assert.deepEqual((await state(cookie)).json.waters, []);
+    cloud.filterState = 7;
+    await poll();
+    const paused = item(await state(cookie), 'Filter Pump');
+    assert.deepEqual([paused.on, paused.doing], [undefined, 'paused']);
+  });
+
+  it('doesn\'t take a word it doesn\'t know for off', async () => {
+    cloud.relayNode = '<Relay systemId="5" valveActuatorState="half"/>';
+    cloud.state.lightState = 99;
+    await open();
+    const answer = await state();
+    assert.equal(item(answer, 'Waterfall').on, undefined);
+    assert.equal(item(answer, 'Pool Light').on, undefined);
   });
 
   it('doesn\'t say off when the controller doesn\'t say', async () => {
