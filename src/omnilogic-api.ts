@@ -28,7 +28,7 @@ import {
   explainHttpStatus,
   retryAfterMs,
 } from './errors';
-import { Session } from './session';
+import { Session, refuseRequest } from './session';
 import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
 
 export {
@@ -86,6 +86,12 @@ export class OmniLogicApi {
       validateStatus: () => true,
     });
     this.session = new Session(username, password, log, tokenStore);
+  }
+
+  /** Let running requests finish, but send nothing new. */
+  stop(): void {
+    this.data.interceptors.request.use(refuseRequest);
+    this.session.stop();
   }
 
   /** Every site on the account, in Hayward's order. */

@@ -49,6 +49,7 @@
     "lint": "eslint .",
     "build": "rimraf ./dist && tsc",
     "test": "tsx --test tests/*.test.ts",
+    "test:boot": "tsx --test tests/boot/boot.test.ts",
     "dev": "concurrently -c yellow,blue --kill-others \"npm:dev:build\" \"npm:dev:run\"",
     "dev:build": "tsc --watch --preserveWatchOutput",
     "dev:run": "node --watch ./node_modules/.bin/homebridge -I -D",

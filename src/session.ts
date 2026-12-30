@@ -67,6 +67,10 @@ export class Session {
     return this.userIdValue ?? '';
   }
 
+  stop(): void {
+    this.http.interceptors.request.use(refuseRequest);
+  }
+
   /** Values that must never reach the log. */
   secrets(): unknown[] {
     return [this.password, this.username, this.token, this.refreshToken, this.userIdValue];
@@ -247,6 +251,10 @@ export class Session {
   private fingerprint(salt: string): string {
     return scryptSync(`${this.username}\n${this.password}`, salt, 32).toString('hex');
   }
+}
+
+export function refuseRequest(): never {
+  throw new Error('Homebridge is shutting down.');
 }
 
 function rejected(waitMs: number, status = 401): HaywardError {

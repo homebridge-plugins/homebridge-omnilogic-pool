@@ -20,6 +20,7 @@ npm install
 npm run build      # one-shot compile
 npm run lint
 npm test
+npm run test:boot  # start the packed plugin in real Homebridge 1 and 2
 npm run dev        # tsc --watch + node --watch homebridge -I -D
 ```
 
@@ -41,6 +42,8 @@ src/
 tests/
   fake-cloud.ts        # The simulated controller
   harness.ts           # Runs the plugin on real Homebridge classes
+  boot/                # Starts the packed plugin in real Homebridge
+scripts/               # What the publish workflow decides, such as whether to stop
 ```
 
 ## Releasing
@@ -53,12 +56,18 @@ The publish workflow (`.github/workflows/publish.yml`) triggers on
    `## [1.2.3] - YYYY-MM-DD` section to `CHANGELOG.md`.
 2. Open a PR, wait for CI, merge to `main`.
 3. `git fetch origin && git tag v1.2.3 origin/main && git push origin v1.2.3`.
-4. The workflow runs lint, tests and build, verifies the tag matches the
-   `package.json` version, publishes to npm with provenance, and creates the
-   GitHub Release from the CHANGELOG section. Versions with a `-` (such as
-   `1.3.0-beta.1`) go to the `beta` dist-tag.
+4. The workflow stops before publishing if the tag isn't on `main`, doesn't
+   match `package.json`, or has no `CHANGELOG.md` section. Then it tests,
+   publishes to npm with provenance, and creates the GitHub Release. Versions
+   with a `-` (such as `1.3.0-beta.1`) go to the `beta` dist-tag.
 
-If a release fails, run the workflow by hand with that tag and `dry-run` off.
+**If a release fails,** run the workflow again: re-run the failed jobs, or start
+it by hand with that tag and `dry-run` off. If npm already has the version from
+the same commit, it carries on from there. A new version can take npm 10 minutes
+or more to show.
+
+After a stable release, `beta` should not be older than `latest`. The workflow
+tries to move it. If npm doesn't allow that, a warning gives the command to run.
 
 Required setup:
 
