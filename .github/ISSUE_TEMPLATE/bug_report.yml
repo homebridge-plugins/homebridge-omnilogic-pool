@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Start with what you see. You don't need debug logs to open an issue; we'll ask if they're needed.
+        Start with what you see. The quickest way to help us is a support report: turn on **Print a Support Report** in the plugin's settings under Advanced, restart, and copy it from the log. It leaves out names and IDs.
         **Before you paste a log**, check it for your email, name, address and site name, and remove them. The plugin hides passwords and session tokens, but no filter catches everything.
   - type: dropdown
     id: area
@@ -47,7 +47,7 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Log lines (optional)
+      label: Support report or log lines (optional)
       description: The lines around the problem, with personal details removed.
       render: text
   - type: checkboxes

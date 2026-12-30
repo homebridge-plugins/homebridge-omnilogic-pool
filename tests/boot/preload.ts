@@ -1,0 +1,84 @@
+import dgram from 'node:dgram';
+import dns from 'node:dns';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import type { InternalAxiosRequestConfig } from 'axios';
+
+import { FakeCloud } from '../fake-cloud';
+
+// Loaded into Homebridge before anything else. Nothing gets out: requests are
+// answered by the simulated controller, or fail like a missing network.
+
+const say = (what: string) => console.log(`[boot-test] ${what}`);
+const HAYWARD = ['services-gamma.haywardcloud.net', 'www.haywardomnilogic.com'];
+const offline = process.env.BOOT_NETWORK === 'offline';
+
+process.on('uncaughtExceptionMonitor', (err) => say(`UNHANDLED ${err?.stack ?? err}`));
+
+const isLocal = (host: unknown) =>
+  !host || /^(localhost|127\.|0\.0\.0\.0$|::1?$|::ffff:127\.)/.test(String(host));
+/** Homebridge announces itself on the home network this way. */
+const isMulticast = (host: unknown) => /^(22[4-9]|23\d)\.|^ff/i.test(String(host));
+
+function refuse(host: unknown): NodeJS.ErrnoException {
+  if (offline && HAYWARD.includes(String(host))) say(`request ${host}`);
+  else say(`OUTSIDE ${host}`);
+  return Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND' });
+}
+
+const realLookup = dns.lookup;
+(dns as any).lookup = (host: string, ...rest: any[]) =>
+  isLocal(host) || net.isIP(host)
+    ? (realLookup as any)(host, ...rest)
+    : process.nextTick(rest.at(-1), refuse(host));
+(dns.promises as any).lookup = async (host: string) => {
+  throw refuse(host);
+};
+for (const name of Object.keys(dns).filter((n) => n.startsWith('resolve') || n === 'reverse')) {
+  (dns as any)[name] = (host: string, ...rest: any[]) => process.nextTick(rest.at(-1), refuse(host));
+}
+for (const name of Object.keys(dns.promises).filter((n) => n.startsWith('resolve') || n === 'reverse')) {
+  (dns.promises as any)[name] = async (host: string) => {
+    throw refuse(host);
+  };
+}
+
+const realConnect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function (this: net.Socket, ...args: any[]) {
+  // Node passes on its own calls as one array of arguments.
+  const [first, second] = Array.isArray(args[0]) ? args[0] : args;
+  const host = typeof first === 'object' ? first.host : typeof second === 'string' ? second : null;
+  if (net.isIP(host ?? '') && !isLocal(host)) {
+    process.nextTick(() => this.destroy(refuse(host)));
+    return this;
+  }
+  return (realConnect as any).apply(this, args);
+} as typeof realConnect;
+
+const realSend = dgram.Socket.prototype.send;
+dgram.Socket.prototype.send = function (this: dgram.Socket, ...args: any[]) {
+  const host = args.slice(1).find((a) => typeof a === 'string');
+  if (isLocal(host) || isMulticast(host)) return (realSend as any).apply(this, args);
+  const err = refuse(host);
+  const done = args.at(-1);
+  if (typeof done === 'function') process.nextTick(done, err);
+} as typeof realSend;
+
+if (!offline) {
+  // The copy of axios that the installed plugin uses.
+  const axios = createRequire(process.env.BOOT_PLUGIN!)('axios');
+  const cloud = new FakeCloud();
+  const slow = Number(process.env.BOOT_DELAY ?? 0);
+  axios.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+    const { hostname } = new URL(config.url || config.baseURL!, config.baseURL);
+    if (!HAYWARD.includes(hostname)) throw refuse(hostname);
+    const signIn = hostname === HAYWARD[0];
+    say(`request ${signIn ? 'sign-in' : /<Name>(\w+)</.exec(config.data)?.[1]}`);
+    await new Promise((r) => setTimeout(r, slow));
+    const reply = signIn ? cloud.answerSignIn(config) : cloud.answer(config);
+    cloud.violations.splice(0).forEach((v) => say(`WRONG REQUEST ${v}`));
+    return reply;
+  };
+}
+
+if (process.env.BOOT_PROBE) net.connect(443, process.env.BOOT_PROBE).on('error', () => undefined);

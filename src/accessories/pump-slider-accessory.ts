@@ -1,7 +1,7 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
-import { isEquipmentOn, isPriming, pumpSpeedToUse } from './switch-accessory';
+import { isEquipmentOn, isPriming, pumpSpeedToUse, saysOn } from './switch-accessory';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 import { Deadline } from '../settings';
@@ -48,6 +48,10 @@ export class PumpSliderAccessory extends BaseAccessory {
     this.publish();
   }
 
+  protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
+    return saysOn(this.telemetryNode(snap));
+  }
+
   protected publish(): void {
     const { Characteristic: C } = this.platform;
     if (this.on.known || this.on.isHeld) {
@@ -66,6 +70,7 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.refuse('The controller has not reported its speed yet.');
     }
     const speed = this.wanted ?? this.allowed(this.speed.value);
+    this.offTimer.start();
     await this.applySet(this.ctx.name, this.on, true, () => this.queue(speed));
     this.publish();
   }
@@ -77,20 +82,23 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.refuse('The pump is priming, and the controller sets its speed until that is done.');
     }
     const speed = this.allowed(Number(value));
+    if (!this.on.value) this.offTimer.start();
     await Promise.all([
       this.applySet(`${this.ctx.name} speed`, this.speed, speed, () => this.queue(speed)),
-      this.on.set(true, () => this.queue(speed)),
+      this.alsoOn(this.on, () => this.queue(speed)),
     ]);
     this.publish();
   }
 
   /** Goes ahead of everything, and cancels a speed that hasn't been sent yet. */
-  private async turnOff(): Promise<void> {
+  protected async turnOff(): Promise<void> {
     this.wanted = null;
+    const starts = this.offTimerMark();
     await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
       this.send(0, deadline),
       true,
     );
+    this.offTimer.offAccepted(starts);
     this.publish();
   }
 

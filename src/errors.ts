@@ -8,6 +8,9 @@ export class HaywardError extends Error {
   }
 }
 
+/** The answer was a clear no, so nothing changed. */
+export class RefusedError extends HaywardError {}
+
 /** The account can't be used right now. Logged even with logs off. */
 export class SignInError extends HaywardError {}
 

@@ -2,6 +2,7 @@
   "pluginAlias": "OmniLogicPool",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "headerDisplay": "Sign in with the email and password you use in the OmniLogic app. No controller IP address is needed. This is an unofficial plugin, not made or endorsed by Hayward.",
   "footerDisplay": "For help, file an issue at https://github.com/kzaky/OmniLogic/issues.",
   "schema": {
@@ -232,6 +233,44 @@
         "type": "boolean",
         "default": false,
         "description": "Adds the temperature from your controller's air sensor, if it has one. Put it in its own room, because Apple Home combines every temperature in a room."
+      },
+      "showSpaReady": {
+        "title": "Spa Ready Alert",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a sensor that opens when the spa reaches the temperature you set, so Apple Home can notify you. Always check the water before anyone gets in. Not yet tried on a real spa."
+      },
+      "showPoolAlert": {
+        "title": "Pool Needs Attention Alert",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a sensor that opens when Hayward lists an alarm or the controller is left in service mode. Closed means nothing is reported, not that the water is safe. Not yet tried on a real controller."
+      },
+      "offTimers": {
+        "title": "Turn Off After a Set Time",
+        "type": "array",
+        "description": "Turns something off a while after Apple Home turned it on. Homebridge must be running and online when the time is up; if it isn't, it turns it off as soon as it can.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "equipmentId": {
+              "title": "Equipment ID",
+              "type": "integer"
+            },
+            "minutes": {
+              "title": "Minutes",
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            }
+          }
+        }
+      },
+      "printSupportReport": {
+        "title": "Print a Support Report",
+        "type": "boolean",
+        "default": false,
+        "description": "Prints a short report in the Homebridge log at the next start, to paste into a bug report. It leaves out your login, address, names and IDs. To print another, turn this off, restart, then turn it on again."
       }
     }
   },
@@ -264,6 +303,17 @@
         "exposeChlorinator",
         "waterTemperatureSensors",
         "showAirTemperature",
+        "showSpaReady",
+        "showPoolAlert",
+        {
+          "key": "offTimers",
+          "type": "array",
+          "buttonText": "Add a timer",
+          "items": [
+            "offTimers[].equipmentId",
+            "offTimers[].minutes"
+          ]
+        },
         "showFireFeatures",
         {
           "key": "notFireEquipmentIds",
@@ -309,7 +359,8 @@
       "expanded": false,
       "items": [
         "pollIntervalSeconds",
-        "debug"
+        "debug",
+        "printSupportReport"
       ]
     }
   ]

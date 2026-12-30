@@ -4,11 +4,24 @@ import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 
+const LEVELS = ['filterSpeed', 'speed', 'pumpState', 'valveActuatorState'];
+
 export function isEquipmentOn(node: any): boolean {
+  // 0 and 3 to 5 are kinds of off for a relay; 2 is on, waiting for the pump.
+  const relay = node['@_relayState'] ?? node['@_switchState'];
+  if (relay !== undefined) return [1, 2].includes(Number(relay));
   // A relay that drives a valve is a relay in the config, but reports the last.
-  const levels = ['filterSpeed', 'speed', 'pumpState', 'relayState', 'valveActuatorState'];
-  if (levels.some((key) => Number(node[`@_${key}`]) > 0)) return true;
+  if (LEVELS.some((key) => Number(node[`@_${key}`]) > 0)) return true;
   return /^(1|yes|true|on)$/i.test(String(node['@_enable'] ?? ''));
+}
+
+/** On or off if it clearly says so. A suspended pump comes back by itself. */
+export function saysOn(node: any): boolean | undefined {
+  if (!node || Number(node['@_filterState']) === 7) return undefined;
+  const relay = node['@_relayState'] ?? node['@_switchState'];
+  if (relay !== undefined && ![0, 1, 2].includes(Number(relay))) return undefined;
+  const says = [relay, ...LEVELS.map((key) => node[`@_${key}`]), node['@_enable']];
+  return says.some((v) => v !== undefined && v !== '') ? isEquipmentOn(node) : undefined;
 }
 
 export function isPriming(node: any): boolean {
@@ -46,12 +59,24 @@ export class SwitchAccessory extends BaseAccessory {
       .onSet(this.handleOnSet.bind(this));
   }
 
+  protected turnOff(): Promise<void> {
+    return this.handleOnSet(false);
+  }
+
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     if (!node) return;
+    if (this.ctx.kind === 'chlorinator' && node['@_enable'] === undefined) {
+      this.reportUnconfirmed();
+      return;
+    }
     this.pumpSpeed = pumpSpeedToUse(node) ?? this.pumpSpeed ?? 100;
     this.report(this.on, isEquipmentOn(node));
     this.publish();
+  }
+
+  protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
+    return saysOn(this.telemetryNode(snap));
   }
 
   protected publish(): void {
@@ -62,18 +87,22 @@ export class SwitchAccessory extends BaseAccessory {
     );
   }
 
+  /** Don't let a missing answer look like success. */
+  private reportUnconfirmed(): void {
+    if (!this.on.wasSet || this.saidUnconfirmed) return;
+    this.saidUnconfirmed = true;
+    this.platform.log.warn(
+      `${this.ctx.name}: the controller accepted the command but doesn't report whether it is on. Check it in the OmniLogic app.`,
+    );
+  }
+  private saidUnconfirmed = false;
+
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    if (on && this.ctx.fire) {
-      this.platform.log.warn(
-        `${this.ctx.name}: not turned on. This plugin can only turn fire features off, because nobody may be watching the flame.`,
-      );
-      this.publish();
-      const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
-      throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
-    }
     if (on) this.requireReady();
     const command = on ? this.onValue() : 0;
+    if (on) this.offTimer.start();
+    const starts = this.offTimerMark();
     await this.runApiSet(this.ctx.name, this.on, on, (deadline) =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
@@ -84,6 +113,7 @@ export class SwitchAccessory extends BaseAccessory {
       ),
       !on,
     );
+    if (!on) this.offTimer.offAccepted(starts);
   }
 
   /** Pumps take a speed percentage; relays are plain 1/0. */

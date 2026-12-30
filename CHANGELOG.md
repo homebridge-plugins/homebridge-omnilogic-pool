@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick a light's color on the color wheel, or ask Siri for it.** These lights
+  have a fixed set of colors, so you get the closest one your light has. It
+  never starts a moving show by accident. (#19)
+- **A new settings page.** Enter your email and password, press **Find my pool**,
+  and see your equipment before you save. (#47)
+- **Tick what appears in Apple Home** instead of copying Equipment IDs. The page
+  warns you before it removes a tile you use, and lists the shows your lights
+  have. New setups made here start with the chlorinator off. (#48)
+- **Turn things off by themselves.** Set a time for any light, pump, heater or
+  relay. The timer survives a restart, and a failed "off" is tried again. (#61)
+- **Spa Ready,** a sensor that opens when the spa reaches your temperature, so
+  Apple Home can notify you. Off until you turn it on. (#60)
+- **Pool Needs Attention,** a sensor that opens when Hayward lists an alarm or
+  service mode is left on. Off until you turn it on. (#55)
+- **A support report** you can print in the log and paste into a bug report. It
+  leaves out your login, names and IDs. (#50)
+- The log lists lights and relays in the yard with their IDs. The plugin can't
+  control them yet. (#57)
+
+### Changed
+
+- **"Heating" appears only while the heater runs,** if your controller reports
+  that. Before, it appeared whenever the heater was switched on. (#52)
+- The chlorinator's log says so when the controller doesn't confirm a change. (#53)
+- Every change is now tested by starting the finished plugin in real Homebridge 1
+  and 2. [See how it does on Homebridge's checks](https://github.com/kzaky/OmniLogic/blob/main/docs/checks.md). (#45)
+
+### Fixed
+
+- A scene that turns a light on no longer turns it off again when it also
+  includes the switch of a show that is playing. (#19)
+- **A wrong setting no longer stops Homebridge.** This happened when an
+  equipment ID setting held a single number instead of a list. (#45)
+- When Homebridge stops, the plugin stops too. It could still send a few
+  requests if an answer from Hayward was on its way. (#45)
+
 ## [1.2.0-beta.2] - 2026-12-30
 
 **A test version.** Tested on a simulated controller, not on real pool

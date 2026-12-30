@@ -7,7 +7,6 @@ import {
   Service,
 } from 'homebridge';
 
-import { createHash } from 'node:crypto';
 import {
   DEFAULT_POLL_SECONDS,
   MAX_POLL_SECONDS,
@@ -15,6 +14,7 @@ import {
   PLATFORM_NAME,
   PLUGIN_NAME,
 } from './settings';
+import { accountMark, siteInUse, tilesPerSite } from './site';
 import { distinctNames } from './names';
 import {
   OmniLogicApi,
@@ -23,16 +23,30 @@ import {
 } from './omnilogic-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
-import { showsForLight } from './light-shows';
+import { showsForLight, unavailableShows } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
 import { PumpSliderAccessory } from './accessories/pump-slider-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
-import { SignInError } from './errors';
+import { RefusedError, SignInError } from './errors';
+import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
 import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
+import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
+import { isReportDue, markReportPrinted, supportReport } from './support-report';
+import { version } from './version';
+
+const ALARM_GAP_MS = 10 * 60_000;
+const ALARM_MAX_AGE_MS = 60 * 60_000;
+/** Ask this rarely once Hayward says that the account may not. */
+const ALARM_REFUSED_GAP_MS = 6 * 60 * 60_000;
+
+/** Tiles that only show something. Several can share one Equipment ID. */
+const SENSORS = new Set<AccessoryContext['kind']>([
+  'temperature', 'airTemperature', 'spaReady', 'poolAlert',
+]);
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -44,6 +58,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly api: OmniLogicApi;
   public readonly config: OmniLogicPlatformConfig;
   public readonly log: Logger;
+  /** Also speaks when the owner has hidden the plugin's logs. */
+  private readonly realLog: Logger;
   public latestTelemetry: TelemetrySnapshot | null = null;
   public topology: BackyardTopology | null = null;
 
@@ -55,33 +71,38 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private hiddenIds: Set<number>;
   private notFireIds: Set<number>;
   private readonly pollSeconds: number;
-  /** Marks which account a tile came from, without storing the email. */
   private readonly account: string;
   private refreshing: Promise<void> | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   private pollFailures = 0;
+  /** `count` is undefined until Hayward answers, and when that is too old. */
+  readonly alarms: { count?: number; failing: boolean } = { failing: false };
+  private readonly offTimers = new Map<number, number>();
+  private offTimerCheck: NodeJS.Timeout | null = null;
+  /** Removed tiles whose equipment still has to be turned off. */
+  private alarmsNotBefore = -Infinity;
+  private alarmsKnownAt = Date.now();
   private pollNotBefore = 0;
   private otherSite: { id: number; count: number; since: number } | null = null;
 
   constructor(
-    private readonly realLog: Logger,
+    homebridgeLog: Logger,
     config: OmniLogicPlatformConfig,
     public readonly hbApi: API,
   ) {
     this.Service = hbApi.hap.Service;
     this.Characteristic = hbApi.hap.Characteristic;
-    this.config = config;
-    this.log = makeLogger(realLog, !!config?.disableLogs);
-    this.hiddenIds = new Set(config?.hideEquipmentIds ?? []);
-    this.notFireIds = new Set(config?.notFireEquipmentIds ?? []);
+    this.config = tidy(config);
+    this.realLog = makeLogger(homebridgeLog, () => this.shuttingDown);
+    this.log = makeLogger(this.realLog, () => !!config?.disableLogs);
+    this.hiddenIds = new Set(this.config.hideEquipmentIds);
+    this.notFireIds = new Set(this.config.notFireEquipmentIds);
+    this.readOffTimers();
     this.pollSeconds = this.readPollSeconds();
-    this.account = createHash('sha256')
-      .update(String(config?.username ?? '').trim().toLowerCase())
-      .digest('hex')
-      .slice(0, 16);
+    this.account = accountMark(String(config?.username ?? ''));
 
     if (!config?.username || !config?.password) {
-      realLog.error(
+      this.realLog.error(
         'OmniLogic: enter your OmniLogic email and password in the plugin settings, then restart Homebridge. Nothing works until then.',
       );
       this.api = new OmniLogicApi('', '', this.log);
@@ -99,11 +120,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
     hbApi.on('didFinishLaunching', () => {
       this.discoverWithBackoff();
+      // Its own clock: "off" can work while the pool status doesn't.
+      this.offTimerCheck = setInterval(() => this.checkOffTimers(), OFF_TIMER_CHECK_MS);
     });
 
     hbApi.on('shutdown', () => {
       this.shuttingDown = true;
+      this.api.stop();
       if (this.pollTimer) clearInterval(this.pollTimer);
+      if (this.offTimerCheck) clearInterval(this.offTimerCheck);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       if (this.retryTimer) clearTimeout(this.retryTimer);
     });
@@ -146,6 +171,109 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const snap = this.latestTelemetry;
     if (!snap) return false;
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
+  }
+
+  /** How long the owner lets this run, or undefined. */
+  offAfterMinutes(equipmentId: number): number | undefined {
+    return this.offTimers.get(equipmentId);
+  }
+
+  private readOffTimers(): void {
+    for (const row of asList<any>(this.config.offTimers)) {
+      const id = Number(row?.equipmentId || NaN);
+      const minutes = Number(row?.minutes || NaN);
+      if (id > 0 && minutes >= 1 && minutes <= 1440 && !this.offTimers.has(id)) {
+        this.offTimers.set(id, minutes);
+      } else if (row && Object.keys(row).length) {
+        this.log.warn(
+          this.offTimers.has(id)
+            ? `OmniLogic: Equipment ID ${id} has more than one timer to turn it off. The plugin uses the first.`
+            : 'OmniLogic: ignoring a timer to turn something off. It needs an Equipment ID and 1 to 1440 minutes.',
+        );
+      }
+    }
+  }
+
+  /** The owner relies on these, so say which ones work. */
+  private logOffTimers(): void {
+    for (const [id, minutes] of this.offTimers) {
+      const tile = this.accessories.find(
+        ({ UUID, context: c }) =>
+          c.equipmentId === id && !SENSORS.has(c.kind) && !this.handlers.get(UUID)?.leaving,
+      );
+      if (tile) {
+        this.log.info(
+          `OmniLogic: "${tile.displayName}" turns off ${minutes} minutes after you turn it on in Apple Home.`,
+        );
+      } else {
+        this.log.warn(
+          `OmniLogic: the timer for Equipment ID ${id} does nothing, because no light, pump, heater or relay in Apple Home has that ID.`,
+        );
+      }
+    }
+  }
+
+  private checkOffTimers(): void {
+    for (const handler of this.handlers.values()) {
+      handler.checkOffTimer();
+    }
+    this.unregister(
+      this.accessories.filter(
+        (a) => this.handlers.get(a.UUID)?.leaving && a.context.offAt === undefined,
+      ),
+    );
+  }
+
+  /** Ask for alarms now and then. A failure here never affects other tiles. */
+  private async checkAlarms(): Promise<void> {
+    if (!this.config.showPoolAlert || this.mspSystemId === null) return;
+    if (Date.now() < this.alarmsNotBefore) return;
+    this.alarmsNotBefore = Date.now() + ALARM_GAP_MS;
+    try {
+      this.alarms.count = await this.api.getAlarmCount(this.mspSystemId);
+      this.alarmsKnownAt = Date.now();
+      if (this.alarms.failing) this.log.info('OmniLogic: alarms are being checked again.');
+      this.alarms.failing = false;
+    } catch (err: any) {
+      this.log.debug('OmniLogic: could not get the alarms.', err.message);
+      const refused = err instanceof RefusedError;
+      if (refused) this.alarmsNotBefore = Date.now() + ALARM_REFUSED_GAP_MS;
+      else if (Date.now() - this.alarmsKnownAt < ALARM_MAX_AGE_MS) return;
+      this.alarms.count = undefined;
+      if (!this.alarms.failing) {
+        this.log.warn(
+          `OmniLogic: alarms are not being checked, because Hayward ${refused ? 'does not let this account see them' : 'has not sent them for an hour'}.`,
+        );
+      }
+      this.alarms.failing = true;
+    }
+  }
+
+  private printedProblem = false;
+
+  /** The full report, or what went wrong if the pool can't be loaded. */
+  private printReport(problem?: string): void {
+    const folder = this.hbApi.user.persistPath();
+    if (!isReportDue(folder, !!this.config.printSupportReport)) return;
+    if (problem === undefined) markReportPrinted(folder);
+    else if (this.printedProblem) return;
+    else this.printedProblem = true;
+    this.realLog.info(
+      '\n' +
+        supportReport({
+          versions: {
+            plugin: version,
+            Homebridge: this.hbApi.serverVersion,
+            'Node.js': process.versions.node,
+            system: `${process.platform} ${process.arch}`,
+          },
+          config: this.config,
+          topology: this.topology,
+          telemetry: this.latestTelemetry,
+          recent: this.api.recent,
+          problem,
+        }),
+    );
   }
 
   scheduleTelemetryRefresh(): void {
@@ -196,6 +324,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.info('OmniLogic: pool status is up to date again.');
     }
     this.broadcast(snap);
+    // Not awaited: slow alarms must not hold up the pool status.
+    void this.checkAlarms();
   }
 
   private broadcast(snap: TelemetrySnapshot): void {
@@ -237,6 +367,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
               ? ''
               : ` Trying again in ${Math.round(delay / 1000)} seconds.`),
         );
+        // One failed try at startup says little; wait for the full report.
+        if (err instanceof SignInError || attempt >= 3) this.printReport(err.message);
         this.retryTimer = setTimeout(run, delay);
       }
     };
@@ -255,12 +387,16 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     } catch {
       // Already logged. Tiles show No Response until a poll succeeds.
     }
+    if (this.shuttingDown) return;
 
     const all = this.findEquipment(topology);
     const desired = all.filter((c) => c.wanted).map((c) => c.ctx);
     this.nameNewTiles(desired);
     this.syncAccessories(desired, all.map((c) => c.ctx));
     this.logSummary(desired, topology);
+    this.printReport();
+    this.logUnavailableShows();
+    this.logOffTimers();
     this.startPolling();
   }
 
@@ -306,9 +442,23 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
     const list = [...counts].map(([label, n]) => `${label} ${n}`).join(', ');
     this.log.info(`OmniLogic: ${desired.length} tiles in Apple Home (${list || 'none'}).`);
-    if (topology.unsupported.length) {
+    for (const e of topology.yard) {
+      const about = [e.type, e.function].filter(Boolean).join(', ');
+      const fire = fireReason(e, this.notFireIds) ? ' It looks like a fire feature.' : '';
       this.log.info(
-        `OmniLogic: found but not supported yet: ${topology.unsupported.join(', ')}.`,
+        `OmniLogic: found but not supported yet, because it is in the yard and not at a pool: ${e.kind} "${e.name}" (Equipment ID ${e.systemId}${about && `, ${about}`}).${fire}`,
+      );
+    }
+  }
+
+  private logUnavailableShows(): void {
+    const lights = this.accessories
+      .filter((a) => a.context.kind === 'light')
+      .map(({ context: c }) => ({ type: c.lightType, v2: c.lightV2 }));
+    const missing = unavailableShows(this.config.lightShows ?? [], lights);
+    if (lights.length && missing.length) {
+      this.log.warn(
+        `OmniLogic: skipped these light shows, because no light in Apple Home has them: ${missing.join(', ')}.`,
       );
     }
   }
@@ -406,18 +556,27 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             variableSpeed: e.variableSpeed,
             minPumpSpeed: e.minPumpSpeed,
             bowType: bow.type,
+            burnerIds: e.burnerIds,
           },
           ...extra,
         };
-        const wanted = shown && !this.hiddenIds.has(e.systemId);
+        // Spa Ready shares its ID with the water temperature, which is what
+        // hiding that ID is for. It has its own setting.
+        const wanted = shown && (kind === 'spaReady' || !this.hiddenIds.has(e.systemId));
         const canBurn = kind === 'pump' || kind === 'relay';
-        found.push({ ctx, wanted: wanted && (!canBurn || this.allowFire(e, ctx)) });
+        const allowed = !canBurn || this.allowFire(e, ctx);
+        if (ctx.fire) ctx.slider = undefined;
+        found.push({ ctx, wanted: wanted && allowed });
       };
 
       const showHeaters = cfg.exposeHeaters !== false;
       for (const h of bow.heaters) {
         const name = `${bow.name} Heater`;
-        add('heater', h, showHeaters, name, { name, ...this.heaterLimits(h, bow) });
+        add('heater', h, showHeaters, name, {
+          name,
+          burnerIds: h.burnerIds,
+          ...this.heaterLimits(h, bow),
+        });
       }
       for (const l of bow.lights) {
         add('light', l, cfg.exposeLights !== false, `${bow.name} Light`, {
@@ -446,19 +605,38 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         sensors === 'all' || (sensors === 'pool' && bow.type !== 'BOW_SPA'),
         '',
       );
+      if (bow.type === 'BOW_SPA' && bow.heaters.length) {
+        add(
+          'spaReady',
+          { systemId: bow.systemId, name: `${bow.name} Ready` },
+          !!cfg.showSpaReady,
+          '',
+          { heaterIds: bow.heaters.map((h) => h.systemId) },
+        );
+      }
     }
+    if (cfg.showSpaReady && !found.some(({ ctx }) => ctx.kind === 'spaReady')) {
+      this.log.info('OmniLogic: no Spa Ready alert, because the controller lists no spa with a heater.');
+    }
+    const siteWide = {
+      mspSystemId: topology.mspSystemId,
+      bowId: 0,
+      bowName: '',
+      checked: true,
+      account: this.account,
+    };
+    found.push({
+      ctx: { ...siteWide, kind: 'poolAlert', equipmentId: 0, name: 'Pool Needs Attention' },
+      wanted: !!cfg.showPoolAlert,
+    });
     const air = topology.airSensor;
     if (air) {
       const ctx: AccessoryContext = {
+        ...siteWide,
         kind: 'airTemperature',
-        mspSystemId: topology.mspSystemId,
-        bowId: 0,
         equipmentId: air.systemId,
-        bowName: '',
         name: 'Air Temperature',
         equipmentName: air.name,
-        checked: true,
-        account: this.account,
       };
       const wanted = !!cfg.showAirTemperature && !this.hiddenIds.has(air.systemId);
       found.push({ ctx, wanted });
@@ -486,6 +664,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       e.max ??= old.max;
       e.variableSpeed ??= old.variableSpeed;
       e.minPumpSpeed ??= old.minPumpSpeed;
+      if (!e.burnerIds?.length) e.burnerIds = old.burnerIds;
       bow.type ??= old.bowType;
     }
   }
@@ -546,16 +725,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         `OmniLogic: this account has ${ids.length} pools. The plugin controls one of them.`,
       );
     }
-    const tiles = new Map<number, number>();
-    for (const { context: c } of this.accessories) {
-      if (c?.mspSystemId === undefined) continue;
-      if (c.account !== undefined && c.account !== this.account) continue;
-      tiles.set(c.mspSystemId, (tiles.get(c.mspSystemId) ?? 0) + 1);
-    }
-    const known = ids
-      .filter((id) => tiles.has(id))
-      .sort((a, b) => tiles.get(b)! - tiles.get(a)!);
-    if (known.length) return known[0];
+    const tiles = tilesPerSite(this.accessories.map((a) => a.context), this.account);
+    const known = siteInUse(ids, tiles);
+    if (known !== undefined) return known;
     if (!tiles.size) return ids[0];
 
     if (this.otherSite?.id !== ids[0]) {
@@ -570,10 +742,25 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     );
   }
 
+  /** Equipment that gets another tile keeps its running timer. */
+  private moveOffTimer(ctx: AccessoryContext, uuid: string): void {
+    const old = this.accessories.find(
+      (a) =>
+        a.UUID !== uuid &&
+        a.context?.offAt !== undefined &&
+        a.context.mspSystemId === ctx.mspSystemId &&
+        a.context.equipmentId === ctx.equipmentId,
+    );
+    if (!old || SENSORS.has(ctx.kind)) return;
+    ctx.offAt = old.context.offAt;
+    old.context.offAt = undefined;
+  }
+
   private syncAccessories(desired: AccessoryContext[], all: AccessoryContext[]): void {
     const wanted = new Set<string>();
     for (const ctx of desired) {
       const uuid = this.uuidFor(ctx);
+      this.moveOffTimer(ctx, uuid);
       wanted.add(uuid);
       const existing = this.accessories.find((a) => a.UUID === uuid);
       if (existing) {
@@ -584,6 +771,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           lightType: ctx.lightType ?? old.lightType,
           lightV2: ctx.lightV2 ?? old.lightV2,
           lastTempC: old.lastTempC,
+          offAt: old.offAt ?? ctx.offAt,
+          announcedF: old.announcedF,
+          alertOpen: old.alertOpen,
+          alertForService: old.alertForService,
         };
         existing.displayName = ctx.name;
         this.bindHandler(existing);
@@ -611,7 +802,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private removeUnwanted(wanted: Set<string>, all: AccessoryContext[]): void {
     const listed = new Map(all.map((c) => [this.uuidFor(c), c]));
     const slot = (c: AccessoryContext) => `${c?.mspSystemId}:${c?.bowId}:${c?.equipmentId}`;
-    const slots = new Set(all.map(slot));
+    const slots = new Set(all.filter((c) => !SENSORS.has(c.kind)).map(slot));
     const remove: PlatformAccessory<AccessoryContext>[] = [];
     const missing: PlatformAccessory<AccessoryContext>[] = [];
     for (const a of this.accessories) {
@@ -620,10 +811,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       const isUnwanted =
         listed.has(a.UUID) ||
         // Another controller can use the same IDs for other equipment.
-        (this.hiddenIds.has(c?.equipmentId) && c.mspSystemId === this.mspSystemId) ||
+        (this.hiddenIds.has(c?.equipmentId) &&
+          c.kind !== 'spaReady' &&
+          c.mspSystemId === this.mspSystemId) ||
         this.isKindOff(c?.kind) ||
         // The same thing now has a tile of another type.
-        slots.has(slot(c));
+        (!SENSORS.has(c?.kind) && slots.has(slot(c)));
       (isUnwanted ? remove : missing).push(a);
     }
     for (const a of missing) {
@@ -637,10 +830,26 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         }.`,
       );
     }
-    if (!remove.length) return;
-    this.hbApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, remove);
-    for (const a of remove) {
+    // One with a running timer stays until it is off, so that a restart can't
+    // forget it. See checkOffTimers().
+    const isRunning = (a: PlatformAccessory<AccessoryContext>) =>
+      a.context?.offAt !== undefined && this.handlers.has(a.UUID);
+    for (const a of remove.filter(isRunning)) {
+      this.handlers.get(a.UUID)!.leave();
+      this.log.info(
+        `OmniLogic: "${a.displayName}" was on with a timer, so the plugin turns it off and then removes its tile.`,
+      );
+    }
+    this.unregister(remove.filter((a) => !isRunning(a)));
+  }
+
+  private unregister(gone: PlatformAccessory<AccessoryContext>[]): void {
+    if (!gone.length) return;
+    this.hbApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, gone);
+    for (const a of gone) {
       this.accessories.splice(this.accessories.indexOf(a), 1);
+      const handler = this.handlers.get(a.UUID);
+      if (handler) handler.removed = true;
       this.handlers.delete(a.UUID);
     }
   }
@@ -663,6 +872,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         return c.waterTemperatureSensors === 'none';
       case 'airTemperature':
         return !c.showAirTemperature;
+      case 'spaReady':
+        return !c.showSpaReady;
+      case 'poolAlert':
+        return !c.showPoolAlert;
       default:
         return false;
     }
@@ -697,6 +910,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       case 'temperature':
       case 'airTemperature':
         handler = new TemperatureSensorAccessory(this, accessory);
+        break;
+      case 'spaReady':
+        handler = new SpaReadyAccessory(this, accessory);
+        break;
+      case 'poolAlert':
+        handler = new PoolAlertAccessory(this, accessory);
         break;
     }
     if (handler) {
@@ -739,14 +958,28 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 }
 
-function makeLogger(realLog: Logger, disable: boolean): Logger {
-  if (!disable) return realLog;
-  const noop = () => undefined;
+function asList<T>(value: T | T[] | null | undefined): T[] {
+  return [value ?? []].flat() as T[];
+}
+
+/** A setting typed by hand in the wrong shape must not stop Homebridge. */
+function tidy(config: OmniLogicPlatformConfig): OmniLogicPlatformConfig {
+  const ids = (value: unknown) => asList(value).map(Number).filter((id) => id > 0);
   return {
-    info: noop,
-    warn: noop,
-    error: noop,
-    debug: noop,
-    log: noop,
-  } as unknown as Logger;
+    ...config,
+    hideEquipmentIds: ids(config?.hideEquipmentIds),
+    notFireEquipmentIds: ids(config?.notFireEquipmentIds),
+    pumpSliderEquipmentIds: ids(config?.pumpSliderEquipmentIds),
+    lightShows: asList(config?.lightShows).filter((name) => typeof name === 'string'),
+  };
+}
+
+function makeLogger(target: Logger, isQuiet: () => boolean): Logger {
+  const levels = (['info', 'warn', 'error', 'debug'] as const).map((level) => [
+    level,
+    (message: string, ...rest: unknown[]) => {
+      if (!isQuiet()) target[level](message, ...rest);
+    },
+  ]);
+  return Object.fromEntries(levels) as Logger;
 }

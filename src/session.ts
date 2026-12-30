@@ -1,4 +1,4 @@
-import axios, { AxiosInstance } from 'axios';
+import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { Logger } from 'homebridge';
 import {
@@ -15,6 +15,9 @@ import {
   READ_TIMEOUT_MS,
 } from './settings';
 import { SignInHistory, TokenStore } from './token-store';
+
+/** Looks at a request before it is sent, and throws to stop it. */
+export type RequestCheck = (request: InternalAxiosRequestConfig) => InternalAxiosRequestConfig;
 
 const MINUTE = 60_000;
 const TOKEN_TTL_MS = 23 * 60 * MINUTE;
@@ -53,6 +56,7 @@ export class Session {
     private readonly password: string,
     private readonly log: Logger,
     private readonly store: TokenStore | null,
+    check?: RequestCheck,
   ) {
     this.http = axios.create({
       timeout: READ_TIMEOUT_MS,
@@ -61,10 +65,15 @@ export class Session {
         'X-HAYWARD-APP-ID': OMNILOGIC_APP_ID,
       },
     });
+    if (check) this.http.interceptors.request.use(check);
   }
 
   get userId(): string {
     return this.userIdValue ?? '';
+  }
+
+  stop(): void {
+    this.http.interceptors.request.use(refuseRequest);
   }
 
   /** Values that must never reach the log. */
@@ -247,6 +256,10 @@ export class Session {
   private fingerprint(salt: string): string {
     return scryptSync(`${this.username}\n${this.password}`, salt, 32).toString('hex');
   }
+}
+
+export function refuseRequest(): never {
+  throw new Error('Homebridge is shutting down.');
 }
 
 function rejected(waitMs: number, status = 401): HaywardError {

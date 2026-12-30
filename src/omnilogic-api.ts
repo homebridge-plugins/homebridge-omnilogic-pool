@@ -25,10 +25,11 @@ import {
   HaywardError,
   SignInError,
   explainConnectionError,
+  RefusedError,
   explainHttpStatus,
   retryAfterMs,
 } from './errors';
-import { Session } from './session';
+import { RequestCheck, Session, refuseRequest } from './session';
 import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
 
 export {
@@ -71,6 +72,8 @@ export class OmniLogicApi {
   private readonly session: Session;
   private lastRefusedInReply = -Infinity;
   private siteId: number | null = null;
+  /** The last few outcomes, for the support report. */
+  readonly recent: string[] = [];
 
   constructor(
     username: string,
@@ -78,6 +81,7 @@ export class OmniLogicApi {
     private readonly log: Logger,
     private readonly debug = false,
     tokenStore: TokenStore | null = null,
+    check?: RequestCheck,
   ) {
     this.data = axios.create({
       baseURL: OMNILOGIC_DATA_URL,
@@ -85,7 +89,14 @@ export class OmniLogicApi {
       transformResponse: [(d) => d],
       validateStatus: () => true,
     });
-    this.session = new Session(username, password, log, tokenStore);
+    if (check) this.data.interceptors.request.use(check);
+    this.session = new Session(username, password, log, tokenStore, check);
+  }
+
+  /** Let running requests finish, but send nothing new. */
+  stop(): void {
+    this.data.interceptors.request.use(refuseRequest);
+    this.session.stop();
   }
 
   /** Every site on the account, in Hayward's order. */
@@ -149,6 +160,24 @@ export class OmniLogicApi {
       throw new Error('OmniLogic: telemetry response contained no equipment.');
     }
     return { timestamp: Date.now(), byId, raw: inner };
+  }
+
+  /** How many alarms Hayward lists for this pool. */
+  async getAlarmCount(mspSystemId: number): Promise<number> {
+    const xml = await this.call('GetAlarmList', () => [
+      { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
+      { name: 'Version', dataType: 'String', value: '0' },
+    ], undefined, false, false);
+    const parameters = extractParameters(xml);
+    const list = parameters.find((p) => p?.['@_name'] === 'List');
+    if (list === undefined) {
+      // Anything else must not be read as "no alarms".
+      throw new Error('Hayward sent no alarm list.');
+    }
+    return Object.entries(typeof list === 'object' ? list : {})
+      .filter(([key]) => !key.startsWith('@_') && key !== '#text')
+      .flatMap(([, items]) => items)
+      .filter((item: any) => item && typeof item === 'object').length;
   }
 
   async setHeaterEnable(
@@ -252,7 +281,7 @@ export class OmniLogicApi {
     }
     if (status !== 0) {
       const reason = haywardMessage(parameters, this.secrets());
-      throw new Error(
+      throw new RefusedError(
         `The controller refused the command (status ${status}${reason && `: ${reason}`}).`,
       );
     }
@@ -267,9 +296,14 @@ export class OmniLogicApi {
     params: () => RequestParameter[],
     deadline = deadlineIn(READ_TIMEOUT_MS),
     isCommand = false,
+    // Without this, a refusal only means that this account may not ask.
+    canRenew = true,
   ): Promise<string> {
     const token = await before(deadline, () => this.session.getToken(isCommand));
     let { status, body, headers } = await this.post(name, params(), token, deadline);
+    if (!canRenew && (status === 401 || status === 403 || REFUSED_IN_REPLY.test(unescapeQuotes(body)))) {
+      throw new RefusedError(`Hayward refused ${name}.`);
+    }
     if (status === 401 || status === 403 || this.refusedInReply(status, body)) {
       this.log.debug(`OmniLogic: ${name} was refused, renewing the session.`);
       const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand));
@@ -286,7 +320,7 @@ export class OmniLogicApi {
   }
 
   private refusedInReply(status: number, body: string): boolean {
-    if (status !== 200 || !REFUSED_IN_REPLY.test(body.replace(/&(apos|#39);/g, "'"))) {
+    if (status !== 200 || !REFUSED_IN_REPLY.test(unescapeQuotes(body))) {
       return false;
     }
     if (Date.now() - this.lastRefusedInReply < REFUSED_IN_REPLY_GAP_MS) return false;
@@ -327,14 +361,22 @@ export class OmniLogicApi {
           `OmniLogic ${name} response (HTTP ${resp.status}):\n${this.describe(text)}`,
         );
       }
+      const code = firstNumber(extractSafely(text), 'Status');
+      this.remember(name, `HTTP ${resp.status}${code ? `, status ${code}` : ''}`);
       return { status: resp.status, body: text, headers: resp.headers };
     } catch (err: any) {
       abort.abort();
+      this.remember(name, /^[A-Z_]{3,20}$/.test(String(err?.code)) ? err.code : 'no answer');
       if (err instanceof HaywardError) throw err;
       // No `cause`: the axios error carries the session token in its headers.
        
       throw new HaywardError(explainConnectionError(err));
     }
+  }
+
+  private remember(name: string, outcome: string): void {
+    this.recent.push(`${name} ${outcome}`);
+    if (this.recent.length > 15) this.recent.shift();
   }
 
   private secrets(): unknown[] {
@@ -343,6 +385,18 @@ export class OmniLogicApi {
 
   private describe(xml: string): string {
     return maskSecrets(describeXml(xml), this.secrets());
+  }
+}
+
+function unescapeQuotes(text: string): string {
+  return text.replace(/&(apos|#39);/g, "'");
+}
+
+function extractSafely(xml: string): any[] {
+  try {
+    return extractParameters(xml);
+  } catch {
+    return [];
   }
 }
 

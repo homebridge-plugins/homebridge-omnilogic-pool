@@ -3,6 +3,8 @@ import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { OptimisticValue } from './optimistic-value';
+import { RefusedError } from '../errors';
+import { OffTimer, TimerHost } from './off-timer';
 import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
 
 const OFF_PATIENCE_MS = 2_000;
@@ -43,6 +45,8 @@ export abstract class BaseAccessory {
   }
 
   receive(snap: TelemetrySnapshot): void {
+    const isNew = snap !== this.lastSnap;
+    this.lastSnap = snap;
     if (this.telemetryNode(snap)) {
       this.seenAt = snap.timestamp;
     } else if (this.seenAt === null && this.listed && !this.saidSilent) {
@@ -52,6 +56,83 @@ export abstract class BaseAccessory {
       );
     }
     this.onTelemetry(snap);
+    // Setting up a tile again shows it the same status twice.
+    const isOn = isNew ? this.reportsOn(snap) : undefined;
+    if (isOn !== undefined) this.offTimer.report(isOn);
+    if (isNew) this.onNewTelemetry(snap);
+  }
+  private lastSnap: TelemetrySnapshot | null = null;
+
+  /** On or off if the controller clearly says so, else undefined. */
+  protected reportsOn(_snap: TelemetrySnapshot): boolean | undefined {
+    return undefined;
+  }
+
+  /** For what must count each status once. */
+  protected onNewTelemetry(_snap: TelemetrySnapshot): void {}
+
+  /** Turn it off, whatever kind it is. Nothing to do for a sensor. */
+  protected turnOff(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** Set once its tile is removed, so it can't come back from the cache. */
+  removed = false;
+
+  protected readonly offTimer = new OffTimer(this.timerHost());
+
+  /** Functions, because the context and the fields are replaced later. */
+  private timerHost(): TimerHost {
+    return {
+      name: () => this.ctx.name,
+      log: () => this.platform.log,
+      // Hiding a tile can go together with removing its timer.
+      minutes: () =>
+        this.leaving ? 1 : this.platform.offAfterMinutes(this.ctx.equipmentId),
+      offAt: () => this.ctx.offAt,
+      setOffAt: (at) => {
+        if (this.ctx.offAt === at) return;
+        this.accessory.context.offAt = at;
+        this.save();
+      },
+      turnOff: () => this.turnOff(),
+      isHopeless: () =>
+        this.leaving &&
+        this.wasRefused &&
+        !!this.lastSnap &&
+        !this.telemetryNode(this.lastSnap),
+    };
+  }
+
+  /** Save the context now, so that a crash can't lose it. */
+  protected save(): void {
+    if (!this.removed) this.platform.hbApi.updatePlatformAccessories([this.accessory]);
+  }
+
+  private wasRefused = false;
+
+  /**
+   * Take this before sending "off", for offAccepted(). While another command
+   * has no answer yet, the two could arrive in the wrong order, so that "off"
+   * proves nothing and the timer keeps running.
+   */
+  protected offTimerMark(): number {
+    return this.running ? -1 : this.offTimer.starts;
+  }
+
+  checkOffTimer(): void {
+    // Not known yet whether its tile was hidden, which decides what to do.
+    const isUnclear = !this.ctx.checked && !this.leaving;
+    if (isUnclear && this.platform.offAfterMinutes(this.ctx.equipmentId) === undefined) return;
+    this.offTimer.check();
+  }
+
+  /** Its tile is on its way out. It stays while something has to be turned off. */
+  leaving = false;
+
+  leave(): void {
+    this.leaving = true;
+    this.offTimer.hurry();
   }
 
   /** Fail a read rather than show old or invented data as if it were live. */
@@ -99,6 +180,15 @@ export abstract class BaseAccessory {
 
   /** Leave the equipment to whoever is working on it. "Off" is always sent. */
   protected requireInService(): void {
+    if (this.ctx.fire) {
+      this.platform.log.warn(
+        `${this.ctx.name}: not turned on. This plugin can only turn fire features off, because nobody may be watching the flame.`,
+      );
+      this.publish();
+      const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
+      throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
+    }
+    if (this.leaving) this.refuse('Its tile is being removed.');
     if (!this.platform.latestTelemetry) {
       this.refuse('The plugin has not heard from the controller yet.');
     }
@@ -231,6 +321,13 @@ export abstract class BaseAccessory {
     );
   }
 
+  /** For a command that also turns it on. Its failure is logged elsewhere. */
+  protected async alsoOn(on: OptimisticValue<boolean>, send: () => Promise<void>): Promise<void> {
+    await on.set(true, send).catch(() => {
+      throw this.noResponse();
+    });
+  }
+
   /** runApiSet for accessories that do their own queueing. */
   protected async applySet<T>(
     label: string,
@@ -241,7 +338,9 @@ export abstract class BaseAccessory {
     try {
       await target.set(value, send);
     } catch (err: any) {
-      this.platform.log.error(`${label} failed:`, err.message);
+      this.wasRefused = err instanceof RefusedError;
+      const level = this.offTimer.isRetrying ? 'debug' : 'error';
+      this.platform.log[level](`${label} failed:`, err.message);
       this.publish();
       throw this.noResponse();
     } finally {

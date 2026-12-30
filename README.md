@@ -32,9 +32,9 @@ You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
 
 1. In Homebridge, open **Plugins** and search for **Hayward OmniLogic Pool**.
 2. Install it. For a beta, open the plugin's menu and choose **Manage Version**.
-3. Enter your OmniLogic email and password, then save. If Homebridge offers a
-   **child bridge**, accept it: a problem with one plugin then can't slow down
-   the others.
+3. Enter your OmniLogic email and password. Press **Find my pool** to check them
+   and see your equipment, then save. If Homebridge offers a **child bridge**,
+   accept it: a problem with one plugin then can't slow down the others.
 4. Restart Homebridge when it asks.
 5. If you chose a child bridge, add it in Apple Home: in Homebridge, open the
    plugin's menu, show the child bridge's QR code, and scan it with the Home
@@ -50,11 +50,23 @@ Your equipment is found and added for you.
 | Heater | Thermostat | Turn on and off, set the temperature |
 | Pump | Switch | Turn on at its usual speed, and off |
 | Variable-speed pump, if you choose | Fan with a slider | Also set the speed |
-| ColorLogic light | Light | On and off, brightness on lights that support it, and a switch for each color or show you pick |
+| ColorLogic light | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
 | Waterfall or other relay | Switch | On and off |
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
+| Spa Ready, if you choose | Contact sensor | Get a notification when the spa is warm |
+| Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
+
+**Turn things off by themselves:** set a time for any light, pump, heater or
+waterfall under **Turn Off After a Set Time**. It counts from when you turn it on
+in Apple Home.
+
+**About light colors:** these lights have a fixed set of colors, so the plugin
+picks the closest one your light has, and the color wheel moves to it. "Hey Siri,
+set the pool light to blue" gives you Deep Blue Sea. The wheel never starts a
+moving show such as Mardi Gras; pick those under **Light Colors and Shows** to
+get a switch for each.
 
 ## Know before you rely on it
 
@@ -84,8 +96,9 @@ Your equipment is found and added for you.
 
 ## Settings
 
-Only the email and password are needed. The rest are in the plugin's settings,
-or in `config.json` under the platform `OmniLogicPool`.
+Only the email and password are needed. To choose what appears, open the plugin's
+settings, press **Find my pool**, then **Change what appears**. Everything below is
+under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -98,9 +111,12 @@ or in `config.json` under the platform `OmniLogicPool`.
 | `exposePumps` | `true` | Show pumps |
 | `pumpSliderEquipmentIds` | `[]` | Variable-speed pumps to show with a speed slider |
 | `exposeRelays` | `true` | Show waterfalls and other relays |
-| `exposeChlorinator` | `true` | Show the chlorinator |
+| `exposeChlorinator` | `true` | Show the chlorinator. New setups made on the settings page start with it off |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none` |
 | `showAirTemperature` | `false` | Show the air temperature |
+| `showSpaReady` | `false` | Add the Spa Ready sensor |
+| `showPoolAlert` | `false` | Add the Pool Needs Attention sensor |
+| `offTimers` | `[]` | Turn equipment off after a while, such as `[{"equipmentId": 5, "minutes": 60}]` |
 | `showFireFeatures` | `false` | Show fire pits and similar, off only |
 | `notFireEquipmentIds` | `[]` | Equipment that only sounds like a fire feature |
 | `hideEquipmentIds` | `[]` | Equipment to hide. The ID of a pool or spa hides its water temperature |
@@ -108,6 +124,7 @@ or in `config.json` under the platform `OmniLogicPool`.
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
 | `pollIntervalSeconds` | `30` | Seconds between checks, from 15 to 600 |
 | `debug` | `false` | Log an outline of each message to and from Hayward |
+| `printSupportReport` | `false` | Print a report for a bug report in the log, once |
 | `disableLogs` | `false` | Hide log lines, except sign-in and settings problems. Only in `config.json` |
 
 Equipment IDs and the shows your light has are in the Homebridge log each time
@@ -118,6 +135,8 @@ the plugin starts.
 - Homebridge stores your password in plain text in `config.json`, as it does for
   every plugin. Keep that file private.
 - The plugin talks only to Hayward, over HTTPS, and collects nothing.
+- **Find my pool** signs in separately and only reads. It never changes your pool
+  or the plugin's saved session.
 - Its log hides your login, address and site, and any value from Hayward it
   doesn't recognize. It does list your equipment by name and Equipment ID. Read
   a log before you post it.

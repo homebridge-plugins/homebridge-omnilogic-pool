@@ -20,14 +20,33 @@ Siri uses the tile's name. If two are alike, rename one in the Home app.
 
 1. In the Home app, tap **+**, then **Add Automation**.
 2. Choose **A Time of Day Occurs**, then **Sunset**.
-3. Pick the pool light, or one of its shows.
+3. Pick the pool light and a color, or one of its shows. If you pick both, the
+   show wins.
 4. Set **Turn Off** to after a few hours.
 
 ## Waterfall for an hour
 
-Make an automation that turns the waterfall on when you want it, and set **Turn
-Off** to **After 1 hour**. It runs on your home hub, so if the internet is down
-at that moment, the waterfall stays on.
+In the plugin's settings, open **What to Show**, add the waterfall's Equipment ID
+and 60 minutes under **Turn Off After a Set Time**, and restart. If Homebridge or
+the internet is down at that moment, it's turned off within about five minutes of
+both being back, even if that is days later and something else had turned it on.
+
+The timer can't tell who turned something on. If it goes off and on again at the
+pool within about 10 minutes, the old time still counts, so it may turn off early.
+
+## Tell me when the spa is ready
+
+1. In the plugin's settings, turn on **Spa Ready Alert** and restart.
+2. In the Home app, open the new **Spa Ready** sensor's settings and turn on
+   notifications.
+
+The notification says the sensor "opened". It opens once each time the spa
+warms up. Always check the water before anyone gets in.
+
+## Tell me when something is wrong
+
+Turn on **Pool Needs Attention Alert** the same way. Closed means that nothing is
+reported, not that the water is safe.
 
 ## Spa evening
 

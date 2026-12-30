@@ -6,3 +6,5 @@ dist/
 .vscode/
 coverage/
 .idea/
+release-notes.md
+*.tgz

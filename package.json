@@ -49,12 +49,14 @@
     "lint": "eslint .",
     "build": "rimraf ./dist && tsc",
     "test": "tsx --test tests/*.test.ts",
+    "test:boot": "tsx --test tests/boot/boot.test.ts",
     "dev": "concurrently -c yellow,blue --kill-others \"npm:dev:build\" \"npm:dev:run\"",
     "dev:build": "tsc --watch --preserveWatchOutput",
     "dev:run": "node --watch ./node_modules/.bin/homebridge -I -D",
     "prepublishOnly": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {
+    "@homebridge/plugin-ui-utils": "^1.0.3",
     "axios": "^1.18.1",
     "fast-xml-parser": "^5.12.2"
   },
@@ -71,6 +73,7 @@
   },
   "files": [
     "dist",
+    "homebridge-ui",
     "config.schema.json",
     "CHANGELOG.md"
   ]
