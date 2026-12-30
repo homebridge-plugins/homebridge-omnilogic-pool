@@ -418,13 +418,13 @@ function extractSafely(xml: string): any[] {
   }
 }
 
-/** Start `run` if there is time left, and stop waiting for it when there isn't. */
 /** A refusal inside a normal reply says nothing about the account or pool. */
 function requireAccepted(xml: string, what: string): void {
   const status = firstNumber(extractParameters(xml), 'Status');
   if (status) throw new HaywardError(`Hayward refused to ${what} (status ${status}).`);
 }
 
+/** Start `run` if there is time left, and stop waiting for it when there isn't. */
 async function before<T>(deadline: Deadline, run: () => Promise<T>): Promise<T> {
   const late = () => new HaywardError('Hayward did not answer in time.');
   const left = deadline.at - Date.now();

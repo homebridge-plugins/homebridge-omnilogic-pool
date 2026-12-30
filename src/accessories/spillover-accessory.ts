@@ -9,8 +9,7 @@ import { isEquipmentOn, pumpSpeedToUse, saysOn, SwitchAccessory } from './switch
  */
 export class SpilloverAccessory extends SwitchAccessory {
   private saidStatus = '';
-  /** Whether it was reported on since the last "on" from Apple Home. */
-  private seenOn = false;
+  private byTimer = false;
 
   /** The pump reports it. */
   protected telemetryNode(snap: TelemetrySnapshot): any | undefined {
@@ -41,21 +40,35 @@ export class SpilloverAccessory extends SwitchAccessory {
     const node = this.telemetryNode(snap);
     const isRunning = saysOn(node);
     if (isRunning === undefined) return undefined;
+    if (!isRunning && !isValveTurning(node)) return false;
     const isOn = isSpillingOver(node, isRunning);
-    if (isOn) this.seenOn = true;
+    if (isOn) this.settle(true);
     // Apple Home may have started this pump without the valve following. That
     // isn't "off", or its timer would end and leave the pump running.
-    return isOn === false && isRunning && !this.seenOn ? undefined : isOn;
+    return isOn === false && isRunning && !this.ctx.spillSettled ? undefined : isOn;
   }
 
-  protected send(speed: number, deadline: Deadline): Promise<void> {
-    if (speed > 0) this.seenOn = false;
-    return this.platform.api.setSpillover(
+  protected turnOff(): Promise<void> {
+    this.byTimer = true;
+    return super.turnOff().finally(() => (this.byTimer = false));
+  }
+
+  protected async send(speed: number, deadline: Deadline): Promise<void> {
+    if (speed > 0) this.settle(false);
+    await this.platform.api.setSpillover(
       this.ctx.mspSystemId,
       this.ctx.bowId,
       speed,
       deadline,
     );
+    // After the owner's own "off", a pump that still runs isn't ours to stop.
+    if (speed === 0 && !this.byTimer) this.settle(true);
+  }
+
+  private settle(settled: boolean): void {
+    if (this.ctx.spillSettled === settled) return;
+    this.accessory.context.spillSettled = settled;
+    this.save();
   }
 
   private logStatus(node: any): void {

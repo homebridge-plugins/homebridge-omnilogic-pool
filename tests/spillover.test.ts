@@ -168,6 +168,49 @@ describe('Spillover (#59)', () => {
     assert.equal(speeds().at(-1), '0');
   });
 
+  const offs = () => speeds().filter((s) => s === '0').length;
+
+  it('ends its timer with the owner\'s own "off", even before the valve had turned', async () => {
+    pump(50, 1, 11);
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(0, 1, 6);
+    await pass(1);
+    await set(false);
+    pump(50, 1, 11);
+    await pass(60);
+    assert.equal(offs(), 1);
+  });
+
+  it('ends its timer when the pump stops, though nothing is said about the valve', async () => {
+    pump(0);
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(80);
+    await pass(1);
+    await set(false);
+    pump(0);
+    await pass(5);
+    pump(50);
+    await pass(60);
+    assert.equal(offs(), 1);
+  });
+
+  it('leaves a scheduled pump alone after a restart, once spillover ended elsewhere', async () => {
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(80, 3, 12);
+    await pass(3);
+    pump(50, 1, 11);
+    restart(TIMER);
+    await launch();
+    await pass(60);
+    assert.equal(offs(), 0);
+  });
+
   it('ends its timer when spillover was on and is turned off elsewhere', async () => {
     use(TIMER);
     await launch();
