@@ -4,15 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import type { AxiosInstance } from 'axios';
-import type { CharacteristicValue, PlatformAccessory } from 'homebridge';
-import { HomebridgeAPI } from 'homebridge/lib/api';
-import { User } from 'homebridge/lib/user';
+import type { API, CharacteristicValue, PlatformAccessory } from 'homebridge';
 
 import { HOLD_MS } from '../src/accessories/optimistic-value';
-import { OmniLogicPlatform } from '../src/platform';
+import { OmniLogicPlatform, pollSeconds } from '../src/platform';
 import { AccessoryContext } from '../src/types';
 
 // The whole plugin on real Homebridge/HAP classes; only the HTTP layer is fake.
+
+// Homebridge 2 doesn't export these two, so load them by file. The same path
+// works for Homebridge 1.
+const folder = path.dirname(require.resolve('homebridge'));
+/* eslint-disable @typescript-eslint/no-var-requires */
+const { HomebridgeAPI } = require(path.join(folder, 'api.js'));
+const { User } = require(path.join(folder, 'user.js'));
+/* eslint-enable @typescript-eslint/no-var-requires */
+type TestApi = API & { signalFinished(): void; signalShutdown(): void };
 
 const storage = mkdtempSync(path.join(tmpdir(), 'omnilogic-hb-'));
 User.setStoragePath(storage);
@@ -44,6 +51,7 @@ class FakeCloud {
   setStatus = 0;
   telemetryDown = false;
   sent: { name: string; params: Record<string, string> }[] = [];
+  asked: string[] = [];
 
   telemetry(): string {
     const s = this.state;
@@ -58,6 +66,7 @@ class FakeCloud {
 
   handle(xml: string): string {
     const name = /<Name>(\w+)<\/Name>/.exec(xml)![1];
+    this.asked.push(name);
     switch (name) {
       case 'GetSiteList':
         return '<Response><Item><P name="MspSystemID">9</P><P name="BackyardName">Home</P></Item></Response>';
@@ -76,7 +85,7 @@ class FakeCloud {
 }
 
 let cloud: FakeCloud;
-let hb: HomebridgeAPI;
+let hb: TestApi;
 let platform: OmniLogicPlatform;
 let logs: string[];
 
@@ -320,5 +329,96 @@ describe('bad cloud responses', () => {
     await discover();
     assert.ok(logs.some((l) => l.includes('GetSiteList request')));
     assert.deepEqual(logs.filter((l) => l.includes('424242')), []);
+  });
+});
+
+describe('settings edited by hand', () => {
+  it('starts when Hide Equipment IDs is not a list', async () => {
+    for (const wrong of [5, 'none', true, {}]) {
+      logs = [];
+      platform = makePlatform({ hideEquipmentIds: wrong });
+      await discover();
+      assert.ok(platform.accessories.some((a) => a.displayName === 'Waterfall'), `with ${JSON.stringify(wrong)}`);
+      assert.equal(logs.filter((l) => /Hide Equipment IDs must be a list/.test(l)).length, 1);
+    }
+  });
+
+  it('still hides what the list names, also when the numbers are text', async () => {
+    platform = makePlatform({ hideEquipmentIds: ['5', 4, 'x', null] });
+    await discover();
+    const names = platform.accessories.map((a) => a.displayName);
+    assert.ok(!names.includes('Waterfall') && !names.includes('Pool Light'));
+    assert.ok(names.includes('Filter Pump'));
+    assert.deepEqual(logs.filter((l) => l.startsWith('warn')), []);
+  });
+
+  it('never asks Hayward more often than every 15 seconds', () => {
+    const warned: string[] = [];
+    const log = { warn: (m: string) => void warned.push(m) };
+    assert.equal(pollSeconds(undefined, log), 30);
+    assert.equal(pollSeconds(15, log), 15);
+    assert.equal(pollSeconds(45.5, log), 45.5);
+    assert.equal(pollSeconds(600, log), 600);
+    assert.equal(pollSeconds('60', log), 60);
+    assert.deepEqual(warned, []);
+    for (const [wrong, used] of [[0, 15], [1, 15], [-30, 15], [14.9, 15], [601, 600], [1e9, 600], [Infinity, 30],
+      [NaN, 30], ['often', 30], ['', 30], ['5', 15], [true, 30], [[], 30], [{}, 30]] as const) {
+      assert.equal(pollSeconds(wrong, log), used, `for ${JSON.stringify(wrong)}`);
+    }
+    assert.equal(warned.length, 14);
+    assert.match(warned[0], /from 15 to 600\. Using 15 seconds/);
+  });
+
+  it('polls at the corrected pace', async () => {
+    platform = makePlatform({ pollIntervalSeconds: 'often' });
+    await discover();
+    const asked = () => cloud.asked.filter((n) => n === 'GetTelemetryData').length;
+    const before = asked();
+    mock.timers.tick(29_000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(asked(), before);
+    mock.timers.tick(1_000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(asked(), before + 1);
+  });
+});
+
+describe('stopping Homebridge', () => {
+  it('gives up on a request that Hayward has not answered, and says nothing more', async () => {
+    await discover();
+    const http = platform.api as unknown as { data: AxiosInstance };
+    let waiting = 0;
+    http.data.defaults.adapter = (config) => new Promise((_, reject) => {
+      waiting += 1;
+      (config.signal as AbortSignal).addEventListener('abort', () => reject(new Error('canceled')));
+    });
+    const asked = poll();
+    await new Promise((r) => setImmediate(r));
+    assert.equal(waiting, 1);
+    logs = [];
+    hb.signalShutdown();
+    await asked;
+    assert.deepEqual(logs, []);
+  });
+
+  it('drops the retry that waits while Hayward is down', async () => {
+    const http = platform.api as unknown as { auth: AxiosInstance; data: AxiosInstance };
+    let tries = 0;
+    // Down for signing in and, when a saved sign-in is used, for the first question.
+    http.auth.defaults.adapter = http.data.defaults.adapter = async () => {
+      tries += 1;
+      throw new Error('getaddrinfo ENOTFOUND');
+    };
+    hb.signalFinished();
+    // Reading the saved sign-in from disk takes a few turns.
+    for (let i = 0; i < 20_000 && !logs.some((l) => /Retrying in 5s/.test(l)); i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(tries, 1);
+    assert.ok((platform as unknown as { retryTimer: unknown }).retryTimer);
+    hb.signalShutdown();
+    mock.timers.tick(600_000);
+    await new Promise((r) => setImmediate(r));
+    assert.equal(tries, 1);
   });
 });

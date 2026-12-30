@@ -68,6 +68,8 @@ export class OmniLogicApi {
   private loginInFlight: Promise<void> | null = null;
   private cacheLoaded = false;
 
+  private readonly stopping = new AbortController();
+
   constructor(
     private readonly username: string,
     private readonly password: string,
@@ -78,17 +80,24 @@ export class OmniLogicApi {
     this.data = axios.create({
       baseURL: OMNILOGIC_DATA_URL,
       timeout: REQUEST_TIMEOUT_MS,
+      signal: this.stopping.signal,
       responseType: 'text',
       transformResponse: [(d) => d],
       validateStatus: () => true,
     });
     this.auth = axios.create({
       timeout: REQUEST_TIMEOUT_MS,
+      signal: this.stopping.signal,
       headers: {
         'Content-Type': 'application/json',
         'X-HAYWARD-APP-ID': OMNILOGIC_APP_ID,
       },
     });
+  }
+
+  /** Gives up on requests that are under way, so Homebridge can stop. */
+  close(): void {
+    this.stopping.abort();
   }
 
   async ensureLogin(): Promise<void> {

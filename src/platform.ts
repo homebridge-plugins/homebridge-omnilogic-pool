@@ -7,7 +7,13 @@ import {
   Service,
 } from 'homebridge';
 
-import { PLATFORM_NAME, PLUGIN_NAME, DEFAULT_POLL_SECONDS } from './settings';
+import {
+  PLATFORM_NAME,
+  PLUGIN_NAME,
+  DEFAULT_POLL_SECONDS,
+  MIN_POLL_SECONDS,
+  MAX_POLL_SECONDS,
+} from './settings';
 import {
   OmniLogicApi,
   TelemetrySnapshot,
@@ -20,6 +26,26 @@ import { LightAccessory } from './accessories/light-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
+
+/**
+ * How often to ask Hayward, in seconds. The settings page allows 15 to 600. A
+ * file edited by hand can hold anything, and a timer treats text or zero as
+ * "as fast as you can", which Hayward answers by blocking the account.
+ */
+export function pollSeconds(setting: unknown, log?: Pick<Logger, 'warn'>): number {
+  if (setting == null) return DEFAULT_POLL_SECONDS;
+  const text = typeof setting === 'string' && setting.trim() !== '';
+  const asked = typeof setting === 'number' || text ? Number(setting) : Number.NaN;
+  const seconds = Number.isFinite(asked)
+    ? Math.min(MAX_POLL_SECONDS, Math.max(MIN_POLL_SECONDS, asked))
+    : DEFAULT_POLL_SECONDS;
+  if (seconds !== asked) {
+    log?.warn(
+      `OmniLogic: Telemetry Poll Interval must be a number from ${MIN_POLL_SECONDS} to ${MAX_POLL_SECONDS}. Using ${seconds} seconds.`,
+    );
+  }
+  return seconds;
+}
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -38,6 +64,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private refreshTimer: NodeJS.Timeout | null = null;
   private mspSystemId: number | null = null;
   private shuttingDown = false;
+  private retryTimer: NodeJS.Timeout | null = null;
   private telemetryFailing = false;
   private hiddenIds: Set<number>;
 
@@ -50,7 +77,14 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.Characteristic = hbApi.hap.Characteristic;
     this.config = config;
     this.log = makeLogger(realLog, !!config?.disableLogs);
-    this.hiddenIds = new Set(config?.hideEquipmentIds ?? []);
+    // A settings file edited by hand can hold anything here.
+    const hide: unknown = config?.hideEquipmentIds;
+    if (hide != null && !Array.isArray(hide)) {
+      this.log.warn('OmniLogic: Hide Equipment IDs must be a list of numbers, so it is ignored.');
+    }
+    this.hiddenIds = new Set(
+      (Array.isArray(hide) ? hide : []).map(Number).filter((id) => Number.isInteger(id)),
+    );
 
     if (!config?.username || !config?.password) {
       this.log.error(
@@ -77,6 +111,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.shuttingDown = true;
       if (this.pollTimer) clearInterval(this.pollTimer);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
+      // A retry that waits, or a request without an answer, would keep
+      // Homebridge 2 from stopping: for minutes when Hayward is down.
+      if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.api.close();
     });
   }
 
@@ -101,6 +139,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     try {
       snap = await this.api.getTelemetry(this.mspSystemId);
     } catch (err: any) {
+      if (this.shuttingDown) return;
       // Say it once per outage, not on every poll.
       if (!this.telemetryFailing) {
         this.telemetryFailing = true;
@@ -149,7 +188,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             delay / 1000,
           )}s.`,
         );
-        setTimeout(run, delay);
+        this.retryTimer = setTimeout(run, delay);
       }
     };
     run();
@@ -372,7 +411,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 
   private startPolling(): void {
-    const seconds = this.config.pollIntervalSeconds ?? DEFAULT_POLL_SECONDS;
+    if (this.shuttingDown) return;
+    const seconds = pollSeconds(this.config.pollIntervalSeconds, this.log);
     this.pollTimer = setInterval(async () => {
       try {
         await this.refreshTelemetry();
