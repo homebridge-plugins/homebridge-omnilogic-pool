@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Service mode and the air temperature are read correctly.** The betas looked
+- **Service mode and the air temperature are read correctly.** Beta 2 looked
   for them in the wrong place in Hayward's reply, so equipment could be turned on
   during a service and the air temperature stayed empty. Found on a real
   controller.
