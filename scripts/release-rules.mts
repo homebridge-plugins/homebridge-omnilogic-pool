@@ -68,6 +68,21 @@ export function isPublished(registry: Registry, version: string, commit: string)
   return true;
 }
 
+/**
+ * The npm tag a version is published under. People who install without a tag
+ * get "latest", so a fix for an older line must never take it back from a
+ * newer stable version: it goes under a tag such as release-1.1.
+ */
+export function distTag(registry: Registry, version: string): string {
+  if (isBeta(version)) return 'beta';
+  const latest = registry['dist-tags'].latest;
+  if (latest && compareVersions(latest, version) > 0) {
+    const [major, minor] = version.split('.');
+    return `release-${major}.${minor}`;
+  }
+  return 'latest';
+}
+
 /** After a stable release, people on beta must not be left on something older. */
 export function shouldMoveBeta(registry: Registry, version: string): boolean {
   const beta = registry['dist-tags'].beta;

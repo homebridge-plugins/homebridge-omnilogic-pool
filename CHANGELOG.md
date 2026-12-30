@@ -17,10 +17,10 @@ A small, safe update for everyone on 1.1.0. Nothing changes in the Home app.
   restart could wait for the plugin's next try, up to five minutes away.
 - **A settings file edited by hand can no longer stop Homebridge from
   starting.** *Hide Equipment IDs* with something other than a list did.
-- **The plugin never asks Hayward more often than every 15 seconds.** A
-  *Telemetry Poll Interval* of zero, or text, in a file edited by hand made it
-  ask without a pause. It now keeps to the 15 to 600 seconds of the settings
-  page, and says so in the log.
+- **The regular poll never runs more often than every 15 seconds.** A
+  *Telemetry Poll Interval* of zero, or text, in a file edited by hand made
+  the plugin ask Hayward without a pause. Anything below 15 seconds now counts
+  as 15, and the log says so.
 
 ### Changed
 

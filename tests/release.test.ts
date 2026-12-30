@@ -6,6 +6,7 @@ import {
   checkTag,
   compareVersions,
   confirmPublished,
+  distTag,
   isPublished,
   readRegistry,
   Registry,
@@ -54,6 +55,18 @@ test('beta moves only when a stable release leaves it behind', () => {
   assert.equal(shouldMoveBeta(npm({}, { beta: '1.3.0-beta.1' }), '1.2.0'), false);
   assert.equal(shouldMoveBeta(npm({}, { beta: '1.2.0' }), '1.2.0'), false);
   assert.equal(shouldMoveBeta(npm({}, { beta: '1.2.0-beta.2' }), '1.3.0-beta.1'), false);
+});
+
+test('a fix for an older line never takes "latest" back from a newer version', () => {
+  const today = { latest: '1.1.0', beta: '1.2.0-beta.7' };
+  assert.equal(distTag(npm({}, today), '1.1.1'), 'latest');
+  assert.equal(distTag(npm({}, today), '1.2.0-beta.8'), 'beta');
+  assert.equal(distTag(npm({}, today), '1.2.0'), 'latest');
+  const later = { latest: '1.2.0', beta: '1.2.0' };
+  assert.equal(distTag(npm({}, later), '1.1.2'), 'release-1.1');
+  assert.equal(distTag(npm({}, later), '1.2.1'), 'latest');
+  assert.equal(distTag(npm({}, later), '1.2.0'), 'latest');
+  assert.equal(distTag(npm({}), '0.1.0'), 'latest');
 });
 
 test('a version npm is still processing is waited for', async () => {

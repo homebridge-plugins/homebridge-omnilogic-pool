@@ -5,7 +5,7 @@ import {
   changelogSection,
   checkTag,
   confirmPublished,
-  isBeta,
+  distTag,
   isPublished,
   readRegistry,
   shouldMoveBeta,
@@ -42,7 +42,7 @@ async function check(): Promise<void> {
     version,
     commit,
     published,
-    'dist-tag': isBeta(version) ? 'beta' : 'latest',
+    'dist-tag': distTag(registry, version),
     'move-beta': shouldMoveBeta(registry, version),
   };
   const lines = Object.entries(result).map(([key, value]) => `${key}=${value}\n`).join('');

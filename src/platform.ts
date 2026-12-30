@@ -13,6 +13,7 @@ import {
   DEFAULT_POLL_SECONDS,
   MIN_POLL_SECONDS,
   MAX_POLL_SECONDS,
+  SLOWEST_POLL_SECONDS,
 } from './settings';
 import {
   OmniLogicApi,
@@ -28,16 +29,18 @@ import { TemperatureSensorAccessory } from './accessories/temperature-sensor-acc
 import { BaseAccessory } from './accessories/base-accessory';
 
 /**
- * How often to ask Hayward, in seconds. The settings page allows 15 to 600. A
- * file edited by hand can hold anything, and a timer treats text or zero as
- * "as fast as you can", which Hayward answers by blocking the account.
+ * How often the regular poll asks Hayward, in seconds. The settings page
+ * allows 15 to 600. A file edited by hand can hold anything, and a timer
+ * treats text, zero or a huge number as "as fast as you can", which Hayward
+ * answers by blocking the account. Slower than the page allows is harmless,
+ * so that is kept, up to once a day.
  */
 export function pollSeconds(setting: unknown, log?: Pick<Logger, 'warn'>): number {
   if (setting == null) return DEFAULT_POLL_SECONDS;
   const text = typeof setting === 'string' && setting.trim() !== '';
   const asked = typeof setting === 'number' || text ? Number(setting) : Number.NaN;
   const seconds = Number.isFinite(asked)
-    ? Math.min(MAX_POLL_SECONDS, Math.max(MIN_POLL_SECONDS, asked))
+    ? Math.min(SLOWEST_POLL_SECONDS, Math.max(MIN_POLL_SECONDS, asked))
     : DEFAULT_POLL_SECONDS;
   if (seconds !== asked) {
     log?.warn(
@@ -83,7 +86,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.warn('OmniLogic: Hide Equipment IDs must be a list of numbers, so it is ignored.');
     }
     this.hiddenIds = new Set(
-      (Array.isArray(hide) ? hide : []).map(Number).filter((id) => Number.isInteger(id)),
+      (Array.isArray(hide) ? hide : [])
+        .filter((id) => Number.isInteger(id) || (typeof id === 'string' && /^\d+$/.test(id)))
+        .map(Number),
     );
 
     if (!config?.username || !config?.password) {
@@ -114,12 +119,17 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       // A retry that waits, or a request without an answer, would keep
       // Homebridge 2 from stopping: for minutes when Hayward is down.
       if (this.retryTimer) clearTimeout(this.retryTimer);
+      this.retryTimer = null;
       this.api.close();
     });
   }
 
-  configureAccessory(accessory: PlatformAccessory<AccessoryContext>): void {
-    this.accessories.push(accessory);
+  get isStopping(): boolean {
+    return this.shuttingDown;
+  }
+
+  configureAccessory(accessory: PlatformAccessory): void {
+    this.accessories.push(accessory as PlatformAccessory<AccessoryContext>);
   }
 
   scheduleTelemetryRefresh(): void {
@@ -207,8 +217,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     try {
       this.latestTelemetry = await this.api.getTelemetry(site.mspSystemId);
     } catch (err: any) {
+      if (this.shuttingDown) return;
       this.log.warn('OmniLogic: initial telemetry fetch failed:', err.message);
     }
+    if (this.shuttingDown) return;
 
     const desired = this.buildDesiredAccessories(topology);
     this.syncAccessories(desired);

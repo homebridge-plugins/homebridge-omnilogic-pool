@@ -95,8 +95,11 @@ export abstract class BaseAccessory {
       await target.set(value, () => this.runSet(fn));
       this.requestPostSetRefresh();
     } catch (err: any) {
-      this.platform.log.error(`${label} failed:`, err.message);
-      this.publish();
+      // Homebridge is stopping, and gave up on the request itself.
+      if (!this.platform.isStopping) {
+        this.platform.log.error(`${label} failed:`, err.message);
+        this.publish();
+      }
       throw err;
     }
   }

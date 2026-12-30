@@ -344,11 +344,14 @@ describe('settings edited by hand', () => {
   });
 
   it('still hides what the list names, also when the numbers are text', async () => {
-    platform = makePlatform({ hideEquipmentIds: ['5', 4, 'x', null] });
+    platform = makePlatform({ hideEquipmentIds: ['5', 4, 'x', null, '', true, false, [2], ' 3 ', 2.5, '0x2'] });
     await discover();
     const names = platform.accessories.map((a) => a.displayName);
     assert.ok(!names.includes('Waterfall') && !names.includes('Pool Light'));
-    assert.ok(names.includes('Filter Pump'));
+    // Nothing else: not the pool (1) or the pump (2) for true, [2] or '0x2'.
+    for (const kept of ['Filter Pump', 'Pool Heater', 'Chlorinator', 'Pool Water Temperature']) {
+      assert.ok(names.includes(kept), kept);
+    }
     assert.deepEqual(logs.filter((l) => l.startsWith('warn')), []);
   });
 
@@ -359,13 +362,15 @@ describe('settings edited by hand', () => {
     assert.equal(pollSeconds(15, log), 15);
     assert.equal(pollSeconds(45.5, log), 45.5);
     assert.equal(pollSeconds(600, log), 600);
+    // Slower than the settings page allows harms nobody, so it is kept.
+    assert.equal(pollSeconds(900, log), 900);
     assert.equal(pollSeconds('60', log), 60);
     assert.deepEqual(warned, []);
-    for (const [wrong, used] of [[0, 15], [1, 15], [-30, 15], [14.9, 15], [601, 600], [1e9, 600], [Infinity, 30],
+    for (const [wrong, used] of [[0, 15], [1, 15], [-30, 15], [14.9, 15], [1e9, 86_400], [Infinity, 30],
       [NaN, 30], ['often', 30], ['', 30], ['5', 15], [true, 30], [[], 30], [{}, 30]] as const) {
       assert.equal(pollSeconds(wrong, log), used, `for ${JSON.stringify(wrong)}`);
     }
-    assert.equal(warned.length, 14);
+    assert.equal(warned.length, 13);
     assert.match(warned[0], /from 15 to 600\. Using 15 seconds/);
   });
 
@@ -417,8 +422,37 @@ describe('stopping Homebridge', () => {
     assert.equal(tries, 1);
     assert.ok((platform as unknown as { retryTimer: unknown }).retryTimer);
     hb.signalShutdown();
+    assert.equal((platform as unknown as { retryTimer: unknown }).retryTimer, null);
     mock.timers.tick(600_000);
     await new Promise((r) => setImmediate(r));
     assert.equal(tries, 1);
+  });
+
+  it('adds no tiles and says nothing when it stops while it reads the pool for the first time', async () => {
+    const http = platform.api as unknown as { data: AxiosInstance };
+    const answer = http.data.defaults.adapter as (c: unknown) => Promise<unknown>;
+    http.data.defaults.adapter = (config) => (/GetTelemetryData/.test(String(config.data))
+      ? new Promise((_, reject) => {
+        (config.signal as AbortSignal).addEventListener('abort', () => reject(new Error('canceled')));
+        setImmediate(() => hb.signalShutdown());
+      })
+      : answer(config)) as never;
+    await discover();
+    assert.deepEqual(platform.accessories, []);
+    assert.deepEqual(logs.filter((l) => /^(warn|error)/.test(l)), []);
+  });
+
+  it('does not report a command that was cut off by the stop', async () => {
+    await discover();
+    const http = platform.api as unknown as { data: AxiosInstance };
+    http.data.defaults.adapter = (config) => new Promise((_, reject) => {
+      (config.signal as AbortSignal).addEventListener('abort', () => reject(new Error('canceled')));
+    });
+    const sent = write('Waterfall', 'Switch', 'On', true);
+    await new Promise((r) => setImmediate(r));
+    logs = [];
+    hb.signalShutdown();
+    await sent.catch(() => undefined);
+    assert.deepEqual(logs.filter((l) => /^(warn|error)/.test(l)), []);
   });
 });

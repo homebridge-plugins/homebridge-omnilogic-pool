@@ -175,6 +175,8 @@ jobs:
           fi
           options=(--verify-tag --title "$TAG" --notes-file release-notes.md)
           if [ "$DIST_TAG" = beta ]; then options+=(--prerelease); fi
+          # A fix for an older line must not become GitHub's "Latest" either.
+          if [ "$DIST_TAG" != beta ] && [ "$DIST_TAG" != latest ]; then options+=(--latest=false); fi
           gh release create "$TAG" "${options[@]}"
 
   # npm may not let a trusted publisher move tags. The release is done by now,
