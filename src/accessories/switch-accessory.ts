@@ -9,6 +9,8 @@ import { TelemetrySnapshot } from '../omnilogic-api';
 export class SwitchAccessory extends BaseAccessory {
   private service!: Service;
   private readonly on = new OptimisticValue(false);
+  /** Speed to turn a pump on at: what it runs at now, or ran at last. */
+  private pumpSpeed = 100;
 
   protected setup(): void {
     // If this accessory was previously a variable-speed Fan (beta-5 and
@@ -35,6 +37,8 @@ export class SwitchAccessory extends BaseAccessory {
     const speed = Number(node['@_speed']);
     const pumpState = Number(node['@_pumpState']);
     const relayState = Number(node['@_relayState']);
+    // A relay that drives a valve is a relay in the config, but reports this.
+    const valveState = Number(node['@_valveActuatorState']);
     const enableNum = Number(node['@_enable']);
     const enableStr = String(node['@_enable'] ?? '').toLowerCase();
     const on =
@@ -42,10 +46,15 @@ export class SwitchAccessory extends BaseAccessory {
       (Number.isFinite(speed) && speed > 0) ||
       (Number.isFinite(pumpState) && pumpState > 0) ||
       (Number.isFinite(relayState) && relayState > 0) ||
+      (Number.isFinite(valveState) && valveState > 0) ||
       enableNum === 1 ||
       enableStr === 'yes' ||
       enableStr === 'true' ||
       enableStr === 'on';
+    this.pumpSpeed =
+      [filterSpeed, Number(node['@_pumpSpeed']), Number(node['@_lastSpeed'])].find(
+        (s) => s > 0 && s <= 100,
+      ) ?? this.pumpSpeed;
     this.on.report(on);
     this.publish();
   }
@@ -59,8 +68,7 @@ export class SwitchAccessory extends BaseAccessory {
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    // For pumps the value is a speed percentage; relays are plain 1/0.
-    const onValue = this.ctx.kind === 'relay' ? 1 : 100;
+    const onValue = this.onValue();
     await this.runApiSet(`${this.ctx.name} set`, this.on, on, () =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
@@ -69,5 +77,18 @@ export class SwitchAccessory extends BaseAccessory {
         on ? onValue : 0,
       ),
     );
+  }
+
+  /** Pumps take a speed percentage; relays are plain 1/0. */
+  private onValue(): number {
+    switch (this.ctx.kind) {
+      case 'relay':
+        return 1;
+      case 'filter':
+      case 'pump':
+        return this.pumpSpeed;
+      default:
+        return 100;
+    }
   }
 }

@@ -34,6 +34,7 @@ class FakeCloud {
   state = {
     waterTemp: 85,
     filterSpeed: 0,
+    lastSpeed: 100,
     setpoint: 88,
     heater: 'no',
     lightState: 0,
@@ -44,6 +45,8 @@ class FakeCloud {
   };
   msp = MSP;
   setStatus = 0;
+  setReply: string | null = null;
+  relayNode = '';
   telemetryDown = false;
   sent: { name: string; params: Record<string, string> }[] = [];
 
@@ -51,10 +54,10 @@ class FakeCloud {
     const s = this.state;
     return `<STATUS version="1.11"><Backyard systemId="0" airTemp="77" state="1"/>
       <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
-      <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="100"/>
+      <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
-      <Relay systemId="5" relayState="${s.relay}"/>
+      ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
       <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
   }
 
@@ -73,7 +76,7 @@ class FakeCloud {
       params[m[1]] = m[2];
     }
     this.sent.push({ name, params });
-    return status(this.setStatus);
+    return this.setReply ?? status(this.setStatus);
   }
 }
 
@@ -351,6 +354,43 @@ describe('SET handling', () => {
     await write('Waterfall', 'Switch', 'On', true);
     await write('Waterfall', 'Switch', 'On', false);
     assert.deepEqual(cloud.sent.map((c) => c.params.IsOn), ['100', '1', '0']);
+  });
+
+  it('turns a pump on at its own speed, not full speed', async () => {
+    cloud.state.lastSpeed = 45;
+    await discover();
+    await write('Filter Pump', 'Switch', 'On', true);
+    // Already running: a scene that says "on" must not change the speed.
+    cloud.state.filterSpeed = 60;
+    await poll();
+    await write('Filter Pump', 'Switch', 'On', true);
+    assert.deepEqual(cloud.sent.map((c) => c.params.IsOn), ['45', '60']);
+  });
+
+  it('turns the heater on and off', async () => {
+    await discover();
+    await write('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 1);
+    await write('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 0);
+    assert.deepEqual(
+      cloud.sent.map((c) => [c.name, c.params.HeaterID, c.params.Enabled]),
+      [['SetHeaterEnable', '3', 'True'], ['SetHeaterEnable', '3', 'False']],
+    );
+  });
+
+  for (const reply of ['', '<html>maintenance</html>', '{"ok":true}']) {
+    it(`does not claim the heater is off after the reply "${reply}"`, async () => {
+      cloud.state.heater = 'yes';
+      await discover();
+      cloud.setReply = reply;
+      await assert.rejects(write('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 0));
+      assert.equal(await read('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState'), 1);
+    });
+  }
+
+  it('shows an open valve as on', async () => {
+    cloud.relayNode = '<ValveActuator systemId="5" valveActuatorState="1"/>';
+    await discover();
+    assert.equal(pushed('Waterfall', 'Switch', 'On'), true);
   });
 
   it('round-trips every heater setpoint from 50F to 104F', async () => {

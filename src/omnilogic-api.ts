@@ -336,7 +336,12 @@ export class OmniLogicApi {
   ): Promise<void> {
     const xml = await this.callWithAuthRetry(name, params);
     const status = firstNumber(extractParameters(xml), 'Status');
-    if (status !== null && status !== 0) {
+    if (status === null) {
+      // An error page or empty body is not a yes. Claiming success here could
+      // show a heater as off while it is still running.
+      throw new Error(`OmniLogic ${name} was not confirmed by the cloud.`);
+    }
+    if (status !== 0) {
       throw new Error(`OmniLogic ${name} failed (Status=${status}).`);
     }
   }
