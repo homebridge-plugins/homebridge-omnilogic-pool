@@ -4,7 +4,7 @@ import dgram from 'node:dgram';
 import Module from 'node:module';
 
 import { CONTROLLER } from '../src/settings';
-import { wasSent } from '../src/errors';
+import { HaywardError, wasSent } from '../src/errors';
 import { checkController } from '../src/check-controller';
 import { readAddress, isAddress } from '../src/pool-api';
 import { disagree } from '../src/status';
@@ -350,6 +350,26 @@ describe('when Hayward can\'t be reached (#64)', () => {
       assert.equal(route(), 'home');
       assert.equal(await read('Waterfall', 'Switch', 'On'), false);
       assert.equal(hayward.asked(), 1);
+    });
+
+    it('says each reason once per break, also when they take turns', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      goOnBreak();
+      pool.down = true;
+      hb.signalShutdown();
+      restart(HOME);
+      await launch();
+      await pass(MIN);
+      clearLogs();
+      let asked = 0;
+      (platform.network as any).controller.check = async () => {
+        throw new HaywardError(`Reason ${(asked += 1) % 2}.`);
+      };
+      await pass(5 * MIN);
+      assert.ok(asked >= 4, `asked ${asked} times`);
+      assert.equal(logged('could not load your pool').length, 2, logs.join('\n'));
     });
 
     it('finds the controller once it answers, though it was away when the break began', async () => {
