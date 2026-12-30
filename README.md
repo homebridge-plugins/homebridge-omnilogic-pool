@@ -175,16 +175,15 @@ The publish workflow (`.github/workflows/publish.yml`) triggers on
    GitHub Release from the CHANGELOG section. Versions with a `-` (such as
    `1.3.0-beta.1`) go to the `beta` dist-tag.
 
-Prefer the tag over running the workflow by hand: a manual run publishes to
-npm but creates no tag and no GitHub Release.
+If a release fails, run the workflow by hand with that tag and `dry-run` off.
 
 Required setup:
 
-- A repository secret `NPM_TOKEN` (granular npm automation token with
-  publish rights).
-- A GitHub Environment named `npm-publish` bound to that secret. Add
-  yourself as a required reviewer if you want manual approval on
-  every release.
+- On npm, a trusted publisher for the package: GitHub Actions, repository
+  `kzaky/OmniLogic`, workflow `publish.yml`, environment `npm-publish`, with
+  `npm publish` allowed. No npm token is needed.
+- A GitHub Environment named `npm-publish`. Add yourself as a required
+  reviewer if you want manual approval on every release.
 
 ## API reference (for contributors)
 

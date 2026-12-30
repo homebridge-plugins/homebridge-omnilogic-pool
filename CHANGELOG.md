@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.1] - 2026-12-30
+
+**A test version.** Everything here was tested on a simulated controller, not
+on real pool equipment. If you try it, please report what works and what
+doesn't, along with your light's model from the Homebridge log.
+
 ### Added
 
 - **Pick your light's color or show.** Choose favorites under *Light Colors
