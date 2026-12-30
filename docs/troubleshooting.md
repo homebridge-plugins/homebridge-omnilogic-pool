@@ -79,5 +79,5 @@ Temperature* to a room of its own. Heaters count too, so leave them elsewhere.
 
 ## Going back to an older version
 
-Choose it under **Manage Version**. Go back to 1.1.0, not 1.0.4: in 1.0.4,
+Choose it under **Manage Version**. Go back to 1.1.1, not 1.0.4: in 1.0.4,
 heater tiles get stuck, and turning a light off can start a light show.

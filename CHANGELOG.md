@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.8] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment. It also has everything in 1.1.1.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
 ### Fixed
 
 - A theme that would run the pump too slowly for a heater is now also refused
@@ -263,6 +272,27 @@ doesn't, along with your light's model from the Homebridge log.
 - Debug logs now hide every value the plugin doesn't recognize. Before, your
   address, phone number or site name could appear in them. If you posted a log
   publicly, check it. (#30)
+
+## [1.1.1] - 2026-12-30
+
+A small, safe update for everyone on 1.1.0. Nothing changes in the Home app.
+
+### Fixed
+
+- **Homebridge 2 stops in time while Hayward can't be reached.** A stop or
+  restart could wait for the plugin's next try, up to five minutes away.
+- **A settings file edited by hand can no longer stop Homebridge from
+  starting.** *Hide Equipment IDs* with something other than a list did.
+- **The regular poll never runs more often than every 15 seconds.** A
+  *Telemetry Poll Interval* of zero, or text, in a file edited by hand made
+  the plugin ask Hayward without a pause. Anything below 15 seconds now counts
+  as 15, and the log says so.
+
+### Changed
+
+- **Node 26 is supported.** The tests now also run on it.
+- **The package says that it works with HomeKit**, with the `supports-hap`
+  keyword that Homebridge's new certification asks for.
 
 ## [1.1.0] - 2026-12-30
 

@@ -1023,6 +1023,8 @@ describe('which tap was last (#65)', () => {
     cloud.delay = () => 0;
   });
 
+  // Over Hayward this needs the heater's own mark. At home the theme waits behind
+  // the temperature command anyway; that case only guards against a regression.
   for (const isDown of [true, false]) {
     it(`counts a heater whose temperature is still being lowered before it goes on, ${isDown ? 'at home' : 'over Hayward'}`, async () => {
       const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
