@@ -43,6 +43,7 @@ export class PumpSliderAccessory extends BaseAccessory {
     if (!node) return;
     this.priming = isPriming(node);
     this.report(this.on, isEquipmentOn(node));
+    if (!this.on.value && !this.on.isHeld) this.stopOffTimer();
     const speed = pumpSpeedToUse(node);
     if (speed !== undefined) this.report(this.speed, speed);
     this.publish();
@@ -67,6 +68,7 @@ export class PumpSliderAccessory extends BaseAccessory {
     }
     const speed = this.wanted ?? this.allowed(this.speed.value);
     await this.applySet(this.ctx.name, this.on, true, () => this.queue(speed));
+    if (this.on.value) this.startOffTimer();
     this.publish();
   }
 
@@ -77,20 +79,23 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.refuse('The pump is priming, and the controller sets its speed until that is done.');
     }
     const speed = this.allowed(Number(value));
+    const wasOn = this.on.value;
     await Promise.all([
       this.applySet(`${this.ctx.name} speed`, this.speed, speed, () => this.queue(speed)),
       this.on.set(true, () => this.queue(speed)),
     ]);
+    if (!wasOn && this.on.value) this.startOffTimer();
     this.publish();
   }
 
   /** Goes ahead of everything, and cancels a speed that hasn't been sent yet. */
-  private async turnOff(): Promise<void> {
+  protected async turnOff(): Promise<void> {
     this.wanted = null;
     await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
       this.send(0, deadline),
       true,
     );
+    this.stopOffTimer();
     this.publish();
   }
 

@@ -158,6 +158,14 @@ export interface BodyOfWater {
   lights: LightRef[];
   chlorinators: EquipmentRef[];
   relays: EquipmentRef[];
+  /** Water can spill from the spa into the pool. */
+  spillover?: boolean;
+}
+
+/** Equipment in the yard, not at a pool or spa. */
+export interface YardItem extends EquipmentRef {
+  kind: 'Relay' | 'Light';
+  type?: string;
 }
 
 export interface EquipmentRef {
@@ -172,6 +180,8 @@ export interface EquipmentRef {
   variableSpeed?: boolean;
   /** The slowest pump speed a heater can run at. */
   minPumpSpeed?: number;
+  /** The machines behind a heater, which report whether they are running. */
+  burnerIds?: number[];
 }
 
 export interface LightRef extends EquipmentRef {
@@ -186,8 +196,8 @@ export interface BackyardTopology {
   backyardName: string;
   bows: BodyOfWater[];
   airSensor?: EquipmentRef;
-  /** Equipment found that this plugin can't control yet. */
-  unsupported: string[];
+  /** Found, but this plugin can't control it yet. */
+  yard: YardItem[];
 }
 
 export function buildTopology(
@@ -210,26 +220,37 @@ export function buildTopology(
       min: readNumber(n, 'Min-Settable-Water-Temp'),
       max: readNumber(n, 'Max-Settable-Water-Temp'),
       minPumpSpeed: readNumber(n, 'Min-Speed-For-Operation'),
+      burnerIds: burnersOf(n),
     })),
     filters: collectEquipment(bow, ['Filter'], pumpDetails),
     pumps: collectEquipment(bow, ['Pump'], pumpDetails),
     lights: collectLights(bow),
     chlorinators: collectEquipment(bow, ['Chlorinator']),
     relays: collectEquipment(bow, ['Relay'], functionOf),
+    spillover: /^(yes|true|1)$/i.test(String(bow?.['Supports-Spillover'] ?? '')),
   }));
 
   // Direct children only: anything deeper belongs to a pool or spa.
-  const unsupported = ['Relay', 'ColorLogic-Light', 'Light'].flatMap((tag) =>
-    [backyard?.[tag] ?? []]
-      .flat()
-      .map((n: any) => String(deepFind(n, 'Name') ?? tag)),
+  const yard = (
+    [['Relay', 'Relay'], ['ColorLogic-Light', 'Light'], ['Light', 'Light']] as const
+  ).flatMap(([tag, kind]) =>
+    [backyard?.[tag] ?? []].flat().map((n: any): YardItem => {
+      const type = deepFind(n, 'Type');
+      return {
+        kind,
+        systemId: readSystemId(n),
+        name: String(deepFind(n, 'Name') ?? tag),
+        type: type === undefined ? undefined : String(type),
+        ...functionOf(n),
+      };
+    }),
   );
 
   const airSensor = collectEquipment(backyard, ['Sensor'], (n) => ({
     isAir: String(deepFind(n, 'Type')) === 'SENSOR_AIR_TEMP',
   })).find((s) => s.isAir);
 
-  return { mspSystemId, backyardName, bows, airSensor, unsupported };
+  return { mspSystemId, backyardName, bows, airSensor, yard };
 }
 
 /**
@@ -242,6 +263,12 @@ function readBowId(bow: any): number {
     throw new Error('Hayward sent an incomplete description of your pool.');
   }
   return id;
+}
+
+function burnersOf(heater: any): number[] {
+  return collectArray(heater, 'Heater-Equipment')
+    .map((n) => Number(n?.['System-Id']))
+    .filter((id) => id > 0);
 }
 
 function functionOf(node: any): { function?: string } {

@@ -5,8 +5,11 @@ import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 
 export function isEquipmentOn(node: any): boolean {
+  // 0 and 3 to 5 are kinds of off for a relay; 2 is on, waiting for the pump.
+  const relay = node['@_relayState'] ?? node['@_switchState'];
+  if (relay !== undefined) return [1, 2].includes(Number(relay));
   // A relay that drives a valve is a relay in the config, but reports the last.
-  const levels = ['filterSpeed', 'speed', 'pumpState', 'relayState', 'valveActuatorState'];
+  const levels = ['filterSpeed', 'speed', 'pumpState', 'valveActuatorState'];
   if (levels.some((key) => Number(node[`@_${key}`]) > 0)) return true;
   return /^(1|yes|true|on)$/i.test(String(node['@_enable'] ?? ''));
 }
@@ -46,11 +49,20 @@ export class SwitchAccessory extends BaseAccessory {
       .onSet(this.handleOnSet.bind(this));
   }
 
+  protected turnOff(): Promise<void> {
+    return this.handleOnSet(false);
+  }
+
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     if (!node) return;
+    if (this.ctx.kind === 'chlorinator' && node['@_enable'] === undefined) {
+      this.reportUnconfirmed();
+      return;
+    }
     this.pumpSpeed = pumpSpeedToUse(node) ?? this.pumpSpeed ?? 100;
     this.report(this.on, isEquipmentOn(node));
+    if (!this.on.value && !this.on.isHeld) this.stopOffTimer();
     this.publish();
   }
 
@@ -61,6 +73,16 @@ export class SwitchAccessory extends BaseAccessory {
       this.on.value,
     );
   }
+
+  /** Don't let a missing answer look like success. */
+  private reportUnconfirmed(): void {
+    if (!this.on.wasSet || this.saidUnconfirmed) return;
+    this.saidUnconfirmed = true;
+    this.platform.log.warn(
+      `${this.ctx.name}: the controller accepted the command but doesn't report whether it is on. Check it in the OmniLogic app.`,
+    );
+  }
+  private saidUnconfirmed = false;
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
@@ -84,6 +106,8 @@ export class SwitchAccessory extends BaseAccessory {
       ),
       !on,
     );
+    if (on) this.startOffTimer();
+    else this.stopOffTimer();
   }
 
   /** Pumps take a speed percentage; relays are plain 1/0. */

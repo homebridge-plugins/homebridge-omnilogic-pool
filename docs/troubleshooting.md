@@ -30,6 +30,12 @@ in ten minutes, please
 A **new heater tile** also shows No Response until the pump has run once and the
 controller has measured the water.
 
+## The heater is on, but doesn't show Heating
+
+"Heat" means it is switched on. "Heating" appears only while it is really
+running, so warm water or a stopped pump shows it as idle. If you think it is
+running and Apple Home says otherwise, trust the heater, and please tell us.
+
 ## A tile flips back after I tap it
 
 The controller accepted the change and then reported something else. A schedule,

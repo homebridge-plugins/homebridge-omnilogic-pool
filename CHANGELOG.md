@@ -12,6 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pick a light's color on the color wheel, or ask Siri for it.** These lights
   have a fixed set of colors, so you get the closest one your light has. It
   never starts a moving show by accident. (#19)
+- **Turn things off by themselves.** Set a time for any light, pump, heater or
+  relay. The timer survives a restart, and a failed "off" is tried again. (#61)
+- **Spa Ready,** a sensor that opens when the spa reaches your temperature, so
+  Apple Home can notify you. Off until you turn it on. (#60)
+- **Pool Needs Attention,** a sensor that opens when Hayward lists an alarm or
+  service mode is left on. Off until you turn it on. (#55)
+- **A support report** you can print in the log and paste into a bug report. It
+  leaves out your login, names and IDs. (#50)
+- The log lists lights and relays in the yard with their IDs. The plugin can't
+  control them yet. (#57)
+
+### Changed
+
+- **"Heating" appears only while the heater runs,** if your controller reports
+  that. Before, it appeared whenever the heater was switched on. (#52)
+- The chlorinator's log says so when the controller doesn't confirm a change. (#53)
 
 ### Fixed
 

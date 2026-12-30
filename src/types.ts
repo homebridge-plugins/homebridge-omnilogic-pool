@@ -24,6 +24,14 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   /** Variable-speed pumps to show with a speed slider. */
   pumpSliderEquipmentIds?: number[];
   showAirTemperature?: boolean;
+  /** A contact sensor that opens when the spa reaches its temperature. */
+  showSpaReady?: boolean;
+  /** A contact sensor that opens when the controller reports a problem. */
+  showPoolAlert?: boolean;
+  /** Turn equipment off this long after Apple Home turned it on. */
+  offTimers?: { equipmentId?: number; minutes?: number }[];
+  /** Print a report for a bug report once. */
+  printSupportReport?: boolean;
   debug?: boolean;
   disableLogs?: boolean;
 }
@@ -34,10 +42,11 @@ export interface ReportedFacts {
   variableSpeed?: boolean;
   minPumpSpeed?: number;
   bowType?: string;
+  burnerIds?: number[];
 }
 
 export interface AccessoryContext {
-  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature';
+  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert';
   mspSystemId: number;
   bowId: number;
   equipmentId: number;
@@ -58,6 +67,11 @@ export interface AccessoryContext {
   heaterMinSpeed?: number;
   /** The controller's name for it, to notice when it is renamed there. */
   equipmentName?: string;
+  burnerIds?: number[];
+  /** When to turn it off, as a timestamp. */
+  offAt?: number;
+  /** The setpoint (°F) that Spa Ready already announced. */
+  announcedF?: number;
   /** Set once limits and fire checks were made, so turning on is safe. */
   checked?: boolean;
   /** What the controller last said, for replies that leave it out. */

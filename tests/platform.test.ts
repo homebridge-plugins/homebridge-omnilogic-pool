@@ -529,7 +529,7 @@ describe('plain messages (#34)', () => {
   it('names equipment it cannot control yet', async () => {
     cloud.msp = MSP.replace('</Backyard>', '<Relay><System-Id>20</System-Id><Name>Yard Lamp</Name></Relay></Backyard>');
     await launch();
-    assert.equal(logged('not supported yet: Yard Lamp').length, 1);
+    assert.equal(logged('Relay "Yard Lamp" (Equipment ID 20)').length, 1);
   });
 
   it('points at the password only when Hayward rejects the login', async () => {

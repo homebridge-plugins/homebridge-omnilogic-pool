@@ -141,6 +141,7 @@ export class LightAccessory extends BaseAccessory {
     const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
     if (!Number.isFinite(state)) return;
     this.report(this.on, !OFF_STATES.has(state));
+    if (!this.on.value && !this.on.isHeld) this.stopOffTimer();
 
     const show = Number(node['@_currentShow'] ?? NaN);
     if (Number.isInteger(show)) this.report(this.show, show);
@@ -177,12 +178,18 @@ export class LightAccessory extends BaseAccessory {
     return this.on.value && this.show.value === show.id;
   }
 
+  protected turnOff(): Promise<void> {
+    return this.setPower(false);
+  }
+
   private async setPower(value: CharacteristicValue): Promise<void> {
     const on = !!value;
     if (on) this.requireInService();
     await this.applySet(this.ctx.name, this.on, on, () =>
       this.request({ on }),
     );
+    if (on) this.startOffTimer();
+    else this.stopOffTimer();
     this.publish();
   }
 
@@ -225,12 +232,14 @@ export class LightAccessory extends BaseAccessory {
 
   private async play(show: LightShow, named = false): Promise<void> {
     const change = { on: true, show: show.id, named };
+    const wasOn = this.on.value;
     await Promise.all([
       this.applySet(`${this.ctx.name} show "${show.name}"`, this.show, show.id, () =>
         this.request(change),
       ),
       this.on.set(true, () => this.request(change)),
     ]);
+    if (!wasOn && this.on.value) this.startOffTimer();
   }
 
   private async setShow(

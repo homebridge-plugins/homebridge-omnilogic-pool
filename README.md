@@ -55,6 +55,12 @@ Your equipment is found and added for you.
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
+| Spa Ready, if you choose | Contact sensor | Get a notification when the spa is warm |
+| Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
+
+**Turn things off by themselves:** set a time for any light, pump, heater or
+waterfall under **Turn Off After a Set Time**. It counts from when you turn it on
+in Apple Home.
 
 **About light colors:** these lights have a fixed set of colors, so the plugin
 picks the closest one your light has, and the color wheel moves to it. "Hey Siri,
@@ -107,6 +113,9 @@ or in `config.json` under the platform `OmniLogicPool`.
 | `exposeChlorinator` | `true` | Show the chlorinator |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none` |
 | `showAirTemperature` | `false` | Show the air temperature |
+| `showSpaReady` | `false` | Add the Spa Ready sensor |
+| `showPoolAlert` | `false` | Add the Pool Needs Attention sensor |
+| `offTimers` | `[]` | Turn equipment off after a while, such as `[{"equipmentId": 5, "minutes": 60}]` |
 | `showFireFeatures` | `false` | Show fire pits and similar, off only |
 | `notFireEquipmentIds` | `[]` | Equipment that only sounds like a fire feature |
 | `hideEquipmentIds` | `[]` | Equipment to hide. The ID of a pool or spa hides its water temperature |
@@ -114,6 +123,7 @@ or in `config.json` under the platform `OmniLogicPool`.
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
 | `pollIntervalSeconds` | `30` | Seconds between checks, from 15 to 600 |
 | `debug` | `false` | Log an outline of each message to and from Hayward |
+| `printSupportReport` | `false` | Print a report for a bug report in the log, once |
 | `disableLogs` | `false` | Hide log lines, except sign-in and settings problems. Only in `config.json` |
 
 Equipment IDs and the shows your light has are in the Homebridge log each time

@@ -11,6 +11,8 @@ export class HeaterAccessory extends BaseAccessory {
   private limitsF: Range = { min: F_MIN, max: F_MAX };
   /** Last setpoint the controller reported. */
   private reportedF: number | null = null;
+  private isHeating: boolean | undefined;
+  private readonly said = new Set<string>();
 
   protected setup(): void {
     this.limitsF = { min: this.ctx.min ?? F_MIN, max: this.ctx.max ?? F_MAX };
@@ -43,11 +45,10 @@ export class HeaterAccessory extends BaseAccessory {
           this.platform.Characteristic.CurrentHeatingCoolingState.HEAT,
         ],
       })
-      .onGet(() =>
-        this.readValue(this.enabled)
-          ? this.platform.Characteristic.CurrentHeatingCoolingState.HEAT
-          : this.platform.Characteristic.CurrentHeatingCoolingState.OFF,
-      );
+      .onGet(() => {
+        this.readValue(this.enabled);
+        return this.currentState;
+      });
 
     const minC = this.fToC(this.limitsF.min);
     const maxC = this.fToC(this.limitsF.max);
@@ -108,7 +109,44 @@ export class HeaterAccessory extends BaseAccessory {
       this.report(this.targetTempC, this.fToC(setpointF));
     }
     if (node) this.report(this.enabled, enabled);
+    if (!this.enabled.value && !this.enabled.isHeld) this.stopOffTimer();
+    this.isHeating = this.readBurners(snap);
     this.publish();
+  }
+
+  /** Whether it is heating now, or undefined if the controller doesn't say. */
+  private readBurners(snap: TelemetrySnapshot): boolean | undefined {
+    const states = (this.ctx.burnerIds ?? [])
+      .map((id) => snap.byId.get(id)?.['@_heaterState'])
+      .filter((v) => v !== undefined)
+      .map(Number);
+    if (!states.length) {
+      this.sayOnce('the controller does not say whether it is running, so Apple Home shows Heating whenever it is switched on.');
+      return undefined;
+    }
+    const odd = states.find((n) => !(n >= 0 && n <= 3));
+    if (odd !== undefined) {
+      this.sayOnce(`it reports a state this plugin doesn't know (${odd}), shown as heating. Please open an issue with this line.`);
+    }
+    // 0 is off, 2 paused and 3 cooling down.
+    return states.some((n) => ![0, 2, 3].includes(n));
+  }
+
+  private sayOnce(text: string): void {
+    if (this.said.has(text)) return;
+    this.said.add(text);
+    this.platform.log.info(`${this.ctx.name}: ${text}`);
+  }
+
+  private get currentState(): number {
+    const { HEAT, OFF } = this.platform.Characteristic.CurrentHeatingCoolingState;
+    return (this.isHeating ?? this.enabled.value) ? HEAT : OFF;
+  }
+
+  protected turnOff(): Promise<void> {
+    return this.handleTargetStateSet(
+      this.platform.Characteristic.TargetHeatingCoolingState.OFF,
+    );
   }
 
   protected publish(): void {
@@ -129,9 +167,7 @@ export class HeaterAccessory extends BaseAccessory {
     if (!this.enabled.known && !this.enabled.isHeld) return;
     this.service.updateCharacteristic(
       this.platform.Characteristic.CurrentHeatingCoolingState,
-      enabled
-        ? this.platform.Characteristic.CurrentHeatingCoolingState.HEAT
-        : this.platform.Characteristic.CurrentHeatingCoolingState.OFF,
+      this.currentState,
     );
     this.service.updateCharacteristic(
       this.platform.Characteristic.TargetHeatingCoolingState,
@@ -172,6 +208,8 @@ export class HeaterAccessory extends BaseAccessory {
         deadline,
       );
     }, !want);
+    if (want) this.startOffTimer();
+    else this.stopOffTimer();
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {
@@ -191,11 +229,11 @@ export class HeaterAccessory extends BaseAccessory {
     });
   }
 
-  /** HomeKit rejects a value outside the range it was given. */
   get isOn(): boolean {
     return this.enabled.value;
   }
 
+  /** HomeKit rejects a value outside the range it was given. */
   private inRange(tempC: number): number {
     return clamp(tempC, {
       min: this.fToC(this.limitsF.min),

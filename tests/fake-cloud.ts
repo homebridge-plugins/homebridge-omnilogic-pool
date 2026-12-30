@@ -45,6 +45,7 @@ const COMMANDS: Record<string, Record<string, Rule>> = {
   GetSiteList: { UserID: ['String', (v) => v === '424242'] },
   GetMspConfigFile: { MspSystemID: site, Version: version },
   GetTelemetryData: { MspSystemID: site },
+  GetAlarmList: { MspSystemID: site, Version: version },
   SetHeaterEnable: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Enabled: bool },
   SetUIHeaterCmd: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Temp: int(50, 104) },
   SetUIEquipmentCmd: { MspSystemID: site, PoolID: id, EquipmentID: id, IsOn: int(0, 100), ...schedule },
@@ -80,6 +81,10 @@ export class FakeCloud {
   setStatus = 0;
   setReply: string | null = null;
   relayNode = '';
+  /** More equipment in the status. */
+  extraStatus = '';
+  alarms = 0;
+  alarmsDown = false;
   backyardState = '1';
   airTemp = '77';
   filterState: number | null = null;
@@ -113,7 +118,7 @@ export class FakeCloud {
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
-      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
+      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/>${this.extraStatus}</STATUS>`;
   }
 
   async answerSignIn(config: InternalAxiosRequestConfig): Promise<any> {
@@ -184,6 +189,11 @@ export class FakeCloud {
         return ok(this.msp);
       case 'GetTelemetryData':
         return ok(this.telemetryDown ? status(6) : this.telemetry());
+    }
+    if (name === 'GetAlarmList') {
+      if (this.alarmsDown) return ok(status(6));
+      const item = '<Item><P name="BowID">1</P><P name="EquipmentID">2</P></Item>';
+      return ok(`<Response><Parameters><Parameter name="Status">0</Parameter><Parameter name="List">${item.repeat(this.alarms)}</Parameter></Parameters></Response>`);
     }
     this.sent.push({ name, params });
     return ok(this.setReply ?? status(this.setStatus));

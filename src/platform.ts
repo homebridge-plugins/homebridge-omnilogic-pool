@@ -33,6 +33,12 @@ import { BaseAccessory } from './accessories/base-accessory';
 import { SignInError } from './errors';
 import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
+import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
+import { shouldPrintReport, supportReport } from './support-report';
+import { version } from './version';
+
+const ALARM_GAP_MS = 10 * 60_000;
+const ALARM_MAX_AGE_MS = 60 * 60_000;
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -60,6 +66,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private refreshing: Promise<void> | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
   private pollFailures = 0;
+  /** `count` is undefined until Hayward answers, and when that is too old. */
+  readonly alarms: { count?: number } = {};
+  private alarmsAskedAt = -Infinity;
+  private alarmsKnownAt = Date.now();
+  private alarmsFailing = false;
   private pollNotBefore = 0;
   private otherSite: { id: number; count: number; since: number } | null = null;
 
@@ -148,6 +159,56 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
   }
 
+  /** How long the owner lets this run, or undefined. */
+  offAfterMinutes(equipmentId: number): number | undefined {
+    const timers = this.config.offTimers;
+    const entry = (Array.isArray(timers) ? timers : []).find((t) => t?.equipmentId === equipmentId);
+    const minutes = Number(entry?.minutes);
+    return minutes >= 1 && minutes <= 1440 ? minutes : undefined;
+  }
+
+  /** Ask for alarms now and then. A failure here never affects other tiles. */
+  private async checkAlarms(): Promise<void> {
+    if (!this.config.showPoolAlert || this.mspSystemId === null) return;
+    if (Date.now() - this.alarmsAskedAt < ALARM_GAP_MS) return;
+    this.alarmsAskedAt = Date.now();
+    try {
+      this.alarms.count = await this.api.getAlarmCount(this.mspSystemId);
+      this.alarmsKnownAt = Date.now();
+      if (this.alarmsFailing) this.log.info('OmniLogic: alarms are being checked again.');
+      this.alarmsFailing = false;
+    } catch (err: any) {
+      this.log.debug('OmniLogic: could not get the alarms.', err.message);
+      if (Date.now() - this.alarmsKnownAt < ALARM_MAX_AGE_MS) return;
+      this.alarms.count = undefined;
+      if (!this.alarmsFailing) {
+        this.log.warn('OmniLogic: alarms are not being checked, because Hayward has not sent them for an hour.');
+      }
+      this.alarmsFailing = true;
+    }
+  }
+
+  private printReport(problem?: string): void {
+    const folder = this.hbApi.user.persistPath();
+    if (!shouldPrintReport(folder, !!this.config.printSupportReport)) return;
+    this.realLog.info(
+      '\n' +
+        supportReport({
+          versions: {
+            plugin: version,
+            Homebridge: this.hbApi.serverVersion,
+            'Node.js': process.versions.node,
+            system: `${process.platform} ${process.arch}`,
+          },
+          config: this.config,
+          topology: this.topology,
+          telemetry: this.latestTelemetry,
+          recent: this.api.recent,
+          problem,
+        }),
+    );
+  }
+
   scheduleTelemetryRefresh(): void {
     if (this.shuttingDown || this.mspSystemId == null) return;
     if (this.refreshTimer) return;
@@ -196,6 +257,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.info('OmniLogic: pool status is up to date again.');
     }
     this.broadcast(snap);
+    // Not awaited: slow alarms must not hold up the pool status.
+    void this.checkAlarms();
   }
 
   private broadcast(snap: TelemetrySnapshot): void {
@@ -237,6 +300,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
               ? ''
               : ` Trying again in ${Math.round(delay / 1000)} seconds.`),
         );
+        this.printReport(err.message);
         this.retryTimer = setTimeout(run, delay);
       }
     };
@@ -261,6 +325,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.nameNewTiles(desired);
     this.syncAccessories(desired, all.map((c) => c.ctx));
     this.logSummary(desired, topology);
+    this.printReport();
     this.startPolling();
   }
 
@@ -306,9 +371,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
     const list = [...counts].map(([label, n]) => `${label} ${n}`).join(', ');
     this.log.info(`OmniLogic: ${desired.length} tiles in Apple Home (${list || 'none'}).`);
-    if (topology.unsupported.length) {
+    for (const e of topology.yard) {
+      const about = [e.type, e.function].filter(Boolean).join(', ');
+      const fire = fireReason(e, this.notFireIds) ? ' It looks like a fire feature.' : '';
       this.log.info(
-        `OmniLogic: found but not supported yet: ${topology.unsupported.join(', ')}.`,
+        `OmniLogic: found but not supported yet, because it is in the yard and not at a pool: ${e.kind} "${e.name}" (Equipment ID ${e.systemId}${about && `, ${about}`}).${fire}`,
       );
     }
   }
@@ -406,6 +473,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             variableSpeed: e.variableSpeed,
             minPumpSpeed: e.minPumpSpeed,
             bowType: bow.type,
+            burnerIds: e.burnerIds,
           },
           ...extra,
         };
@@ -417,7 +485,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       const showHeaters = cfg.exposeHeaters !== false;
       for (const h of bow.heaters) {
         const name = `${bow.name} Heater`;
-        add('heater', h, showHeaters, name, { name, ...this.heaterLimits(h, bow) });
+        add('heater', h, showHeaters, name, {
+          name,
+          burnerIds: h.burnerIds,
+          ...this.heaterLimits(h, bow),
+        });
       }
       for (const l of bow.lights) {
         add('light', l, cfg.exposeLights !== false, `${bow.name} Light`, {
@@ -446,19 +518,38 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         sensors === 'all' || (sensors === 'pool' && bow.type !== 'BOW_SPA'),
         '',
       );
+      if (bow.type === 'BOW_SPA' && bow.heaters.length) {
+        add(
+          'spaReady',
+          { systemId: bow.systemId, name: `${bow.name} Ready` },
+          !!cfg.showSpaReady,
+          '',
+          { heaterIds: bow.heaters.map((h) => h.systemId) },
+        );
+      }
     }
+    if (cfg.showSpaReady && !found.some(({ ctx }) => ctx.kind === 'spaReady')) {
+      this.log.info('OmniLogic: no Spa Ready alert, because the controller lists no spa with a heater.');
+    }
+    const siteWide = {
+      mspSystemId: topology.mspSystemId,
+      bowId: 0,
+      bowName: '',
+      checked: true,
+      account: this.account,
+    };
+    found.push({
+      ctx: { ...siteWide, kind: 'poolAlert', equipmentId: 0, name: 'Pool Needs Attention' },
+      wanted: !!cfg.showPoolAlert,
+    });
     const air = topology.airSensor;
     if (air) {
       const ctx: AccessoryContext = {
+        ...siteWide,
         kind: 'airTemperature',
-        mspSystemId: topology.mspSystemId,
-        bowId: 0,
         equipmentId: air.systemId,
-        bowName: '',
         name: 'Air Temperature',
         equipmentName: air.name,
-        checked: true,
-        account: this.account,
       };
       const wanted = !!cfg.showAirTemperature && !this.hiddenIds.has(air.systemId);
       found.push({ ctx, wanted });
@@ -486,6 +577,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       e.max ??= old.max;
       e.variableSpeed ??= old.variableSpeed;
       e.minPumpSpeed ??= old.minPumpSpeed;
+      if (!e.burnerIds?.length) e.burnerIds = old.burnerIds;
       bow.type ??= old.bowType;
     }
   }
@@ -584,6 +676,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           lightType: ctx.lightType ?? old.lightType,
           lightV2: ctx.lightV2 ?? old.lightV2,
           lastTempC: old.lastTempC,
+          offAt: old.offAt,
+          announcedF: old.announcedF,
         };
         existing.displayName = ctx.name;
         this.bindHandler(existing);
@@ -663,6 +757,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         return c.waterTemperatureSensors === 'none';
       case 'airTemperature':
         return !c.showAirTemperature;
+      case 'spaReady':
+        return !c.showSpaReady;
+      case 'poolAlert':
+        return !c.showPoolAlert;
       default:
         return false;
     }
@@ -697,6 +795,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       case 'temperature':
       case 'airTemperature':
         handler = new TemperatureSensorAccessory(this, accessory);
+        break;
+      case 'spaReady':
+        handler = new SpaReadyAccessory(this, accessory);
+        break;
+      case 'poolAlert':
+        handler = new PoolAlertAccessory(this, accessory);
         break;
     }
     if (handler) {

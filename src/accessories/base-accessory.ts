@@ -43,6 +43,7 @@ export abstract class BaseAccessory {
   }
 
   receive(snap: TelemetrySnapshot): void {
+    this.checkOffTimer();
     if (this.telemetryNode(snap)) {
       this.seenAt = snap.timestamp;
     } else if (this.seenAt === null && this.listed && !this.saidSilent) {
@@ -53,6 +54,48 @@ export abstract class BaseAccessory {
     }
     this.onTelemetry(snap);
   }
+
+  /** Turn it off, whatever kind it is. Nothing to do for a sensor. */
+  protected turnOff(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  /** Called after Apple Home turned it on. */
+  protected startOffTimer(): void {
+    const minutes = this.platform.offAfterMinutes(this.ctx.equipmentId);
+    if (minutes === undefined) return;
+    this.setOffAt(Date.now() + minutes * 60_000);
+  }
+
+  protected stopOffTimer(): void {
+    if (this.ctx.offAt !== undefined) this.setOffAt(undefined);
+  }
+
+  /** Saved at once, so a restart doesn't leave it running. */
+  private setOffAt(at: number | undefined): void {
+    this.accessory.context.offAt = at;
+    this.platform.hbApi.updatePlatformAccessories([this.accessory]);
+  }
+
+  /** Runs with every status check, so a failed "off" is tried again. */
+  private checkOffTimer(): void {
+    const { offAt, name } = this.ctx;
+    if (offAt === undefined || this.turningOff) return;
+    // The owner removed the timer meanwhile.
+    if (this.platform.offAfterMinutes(this.ctx.equipmentId) === undefined) {
+      this.stopOffTimer();
+      return;
+    }
+    if (Date.now() < offAt) return;
+    this.turningOff = true;
+    this.platform.log.info(`${name}: time is up, so the plugin is turning it off.`);
+    this.turnOff()
+      .catch(() => {
+        this.platform.log.warn(`${name}: could not turn it off when its time was up. Trying again soon.`);
+      })
+      .finally(() => (this.turningOff = false));
+  }
+  private turningOff = false;
 
   /** Fail a read rather than show old or invented data as if it were live. */
   protected assertCurrent(): void {

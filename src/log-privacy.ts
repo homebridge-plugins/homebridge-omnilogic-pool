@@ -10,7 +10,7 @@ const NUMBER_FIELDS = new Set(
   Show Speed Brightness Reserved Version waterTemp airTemp temp flow filterState
   filterSpeed filterValvePosition pumpState pumpSpeed lastSpeed heaterState
   Current-Set-Point currentSetPoint settingsTemp SolarSetPoint relayState
-  valveActuatorState valvePosition lightState currentShow specialEffect
+  valveActuatorState valvePosition lightState currentShow specialEffect switchState
   operatingMode operatingState scMode chlrAlert chlrError status state enable
   avgSaltLevel instantSaltLevel Timed-Percent ph orp state whyFilterIsOn
   whyHeaterIsOn whyOn mode Max-Pump-Speed Min-Pump-Speed Max-Pump-RPM
@@ -86,6 +86,11 @@ function walk(node: any, depth: number, lines: string[]): void {
 
 function safeName(name: string): string {
   return SAFE_NAME.test(name) ? name : HIDDEN;
+}
+
+/** Whether a value has a known name and a harmless shape. */
+export function isSafeValue(field: string, value: unknown): boolean {
+  return value !== undefined && safeValue(field, value) !== HIDDEN;
 }
 
 function safeValue(field: string, value: unknown): string {
