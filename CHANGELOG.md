@@ -34,7 +34,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   short. (#41)
 - A chlorinator that sends an empty state is no longer shown as off. (#53)
 - Dragging a pump's slider sends fewer commands. (#54)
-- Three error messages now use plain words. (#34)
+- Three error messages now use plain words, and a refusal from Hayward is no
+  longer explained as an account without a controller. (#34)
+- A new tile whose name was already unique always keeps it. (#49)
+- The support report names heater and chlorinator models and equipment the plugin
+  doesn't know, and comes only once while sign-in fails. (#50)
 
 ## [1.2.0-beta.3] - 2026-12-30
 

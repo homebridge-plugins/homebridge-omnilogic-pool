@@ -68,7 +68,7 @@ function equipment({ topology, telemetry }: ReportInput): string[] {
       .filter(([k, v]) => k.startsWith('@_') && !/id$/i.test(k) && isSafeValue(k.slice(2), v))
       .map(([k, v]) => `${k.slice(2)}=${v}`)
       .join(' ') || 'no status';
-  const facts = (e: EquipmentRef & { type?: string; v2?: boolean }) =>
+  const facts = (e: EquipmentRef & { v2?: boolean }) =>
     [
       isSafeValue('Type', e.type) && e.type,
       e.v2 && 'V2',
@@ -98,27 +98,37 @@ function equipment({ topology, telemetry }: ReportInput): string[] {
       for (const e of list) out.push(line(kind, e));
     }
   }
-  for (const y of topology.yard) out.push(line(`Yard ${y.kind.toLowerCase()}`, y, ''));
+  for (const y of topology.yard) {
+    out.push(`${line(`Yard ${y.kind.toLowerCase()}`, y, '')} [not supported yet]`);
+  }
+  if (topology.airSensor) out.push('Air temperature sensor: yes');
+  if (topology.unknown.length) out.push(`Unknown to this plugin: ${topology.unknown.join(', ')}`);
   return out;
 }
 
+const PROBLEM = 'problem';
 const markFile = (folder: string) => path.join(folder, 'omnilogic-report-printed');
 
-/** True until it was printed once, each time the owner turns the setting on. */
-export function isReportDue(folder: string, wanted: boolean): boolean {
+/**
+ * True until it was printed once, each time the owner turns the setting on. A
+ * full report still follows one about a problem.
+ */
+export function isReportDue(folder: string, wanted: boolean, isProblem: boolean): boolean {
   try {
     if (!wanted) fs.rmSync(markFile(folder), { force: true });
-    else if (fs.existsSync(markFile(folder))) return false;
+    else if (fs.existsSync(markFile(folder))) {
+      return !isProblem && fs.readFileSync(markFile(folder), 'utf8') === PROBLEM;
+    }
   } catch {
     // Printing it twice is better than not at all.
   }
   return wanted;
 }
 
-export function markReportPrinted(folder: string): void {
+export function markReportPrinted(folder: string, isProblem: boolean): void {
   try {
     fs.mkdirSync(folder, { recursive: true });
-    fs.writeFileSync(markFile(folder), '');
+    fs.writeFileSync(markFile(folder), isProblem ? PROBLEM : '');
   } catch {
     // As above.
   }

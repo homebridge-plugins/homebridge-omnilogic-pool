@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.2.0-beta.3/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
 
 # Hayward OmniLogic Pool for Homebridge
 
@@ -154,4 +154,5 @@ the plugin starts.
 
 Unofficial. Not made, endorsed or supported by Hayward Industries, Inc.
 "Hayward" and "OmniLogic" are trademarks of their respective owners. Use it at
-your own risk. [Apache-2.0](https://github.com/kzaky/OmniLogic/blob/main/LICENSE)
+your own risk. [Apache-2.0](https://github.com/kzaky/OmniLogic/blob/main/LICENSE),
+including the logo

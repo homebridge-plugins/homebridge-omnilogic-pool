@@ -559,6 +559,13 @@ describe('plain messages (#34)', () => {
     assert.match(logs.join(), /enter your OmniLogic email and password/);
   });
 
+  it('does not blame the account when Hayward refuses to answer', async () => {
+    cloud.faults = [{ status: 200, data: status(5) }];
+    await launch();
+    assert.match(logs.join(), /Hayward refused to list your pools \(status 5\)/);
+    assert.doesNotMatch(logs.join(), /has no pool controller/);
+  });
+
   it('says when the account has no controller', async () => {
     cloud.faults = [{ status: 200, data: '<Response><Parameters/></Response>' }];
     await launch();

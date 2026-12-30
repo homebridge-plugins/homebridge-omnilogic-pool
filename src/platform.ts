@@ -273,10 +273,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   /** The full report, or what went wrong if the pool can't be loaded. */
   private printReport(problem?: string): void {
     const folder = this.hbApi.user.persistPath();
-    if (!isReportDue(folder, !!this.config.printSupportReport)) return;
-    if (problem === undefined) markReportPrinted(folder);
-    else if (this.printedProblem) return;
-    else this.printedProblem = true;
+    if (!isReportDue(folder, !!this.config.printSupportReport, problem !== undefined)) return;
+    if (problem !== undefined && this.printedProblem) return;
+    this.printedProblem = problem !== undefined;
+    markReportPrinted(folder, problem !== undefined);
     this.realLog.info(
       '\n' +
         supportReport({
@@ -469,6 +469,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       const fire = fireReason(e, this.notFireIds) ? ' It looks like a fire feature.' : '';
       this.log.info(
         `OmniLogic: found but not supported yet, because it is in the yard and not at a pool: ${e.kind} "${e.name}" (Equipment ID ${e.systemId}${about && `, ${about}`}).${fire}`,
+      );
+    }
+    if (topology.unknown.length) {
+      this.log.info(
+        `OmniLogic: found, but this plugin doesn't know what it is: ${topology.unknown.join(', ')}. Please open an issue with this line.`,
       );
     }
   }

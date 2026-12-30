@@ -165,12 +165,13 @@ export interface BodyOfWater {
 /** Equipment in the yard, not at a pool or spa. */
 export interface YardItem extends EquipmentRef {
   kind: 'Relay' | 'Light';
-  type?: string;
 }
 
 export interface EquipmentRef {
   systemId: number;
   name: string;
+  /** The controller's word for its model. */
+  type?: string;
   /** What a relay or pump drives, such as RLY_WATERFALL. */
   function?: string;
   /** The controller's own limits: °F for heaters, percent for pumps. */
@@ -185,8 +186,6 @@ export interface EquipmentRef {
 }
 
 export interface LightRef extends EquipmentRef {
-  /** Model, such as COLOR_LOGIC_UCL. */
-  type?: string;
   /** Undefined when the reply didn't say. */
   v2?: boolean;
 }
@@ -198,6 +197,8 @@ export interface BackyardTopology {
   airSensor?: EquipmentRef;
   /** Found, but this plugin can't control it yet. */
   yard: YardItem[];
+  /** What else the controller calls equipment, which this plugin doesn't know. */
+  unknown: string[];
 }
 
 export function buildTopology(
@@ -221,11 +222,12 @@ export function buildTopology(
       max: readNumber(n, 'Max-Settable-Water-Temp'),
       minPumpSpeed: readNumber(n, 'Min-Speed-For-Operation'),
       burnerIds: burnersOf(n),
+      ...typeOf(n, 'Heater-Type'),
     })),
     filters: collectEquipment(bow, ['Filter'], pumpDetails),
     pumps: collectEquipment(bow, ['Pump'], pumpDetails),
     lights: collectLights(bow),
-    chlorinators: collectEquipment(bow, ['Chlorinator']),
+    chlorinators: collectEquipment(bow, ['Chlorinator'], (n) => typeOf(n, 'Cell-Type')),
     relays: collectEquipment(bow, ['Relay'], functionOf),
     spillover: /^(yes|true|1)$/i.test(String(bow?.['Supports-Spillover'] ?? '')),
   }));
@@ -250,8 +252,29 @@ export function buildTopology(
     isAir: String(deepFind(n, 'Type')) === 'SENSOR_AIR_TEMP',
   })).find((s) => s.isAir);
 
-  return { mspSystemId, backyardName, bows, airSensor, yard };
+  const unknown = [backyard, ...bowNodes].flatMap(unknownEquipment);
+
+  return { mspSystemId, backyardName, bows, airSensor, yard, unknown };
 }
+
+const KNOWN_TAGS = new Set([
+  'Body-of-water', 'BodyOfWater', 'Sensor', 'Heater', 'Filter', 'Pump', 'ColorLogic-Light',
+  'Light', 'Chlorinator', 'Relay',
+]);
+
+/** Direct children with an ID, by the name of their tag. */
+function unknownEquipment(parent: any): string[] {
+  return Object.entries(parent ?? {})
+    .filter(([tag]) => !KNOWN_TAGS.has(tag) && /^[A-Za-z][A-Za-z-]{0,29}$/.test(tag))
+    .flatMap(([tag, nodes]) =>
+      [nodes].flat().filter((n: any) => Number(n?.['System-Id']) > 0).map(() => tag),
+    );
+}
+
+const typeOf = (node: any, key: string): { type?: string } => {
+  const value = deepFind(node, key);
+  return value === undefined || value === '' ? {} : { type: String(value) };
+};
 
 /**
  * A pool's own ID. Taking one from the equipment inside it instead would make

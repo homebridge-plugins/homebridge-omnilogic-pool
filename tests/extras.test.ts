@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { MSP } from './fake-cloud';
 import {
-  characteristic, cloud, discover, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
+  characteristic, cloud, discover, forgetSession, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
 } from './harness';
 
 const MIN = 60_000;
@@ -378,6 +378,34 @@ describe('support report (#50)', () => {
     for (const secret of ['me@example.com', 'hunter2', '424242', 'Home\n', 'Pool Light', 'Waterfall', 'Filter Pump', 'Smith', 'ABC123', '6543', 'systemId']) {
       assert.ok(!text.includes(secret), `leaked ${secret} in\n${text}`);
     }
+  });
+
+  it('names models and what it does not support', async () => {
+    cloud.msp = MSP.replace('<Heater><System-Id>3</System-Id>', '<Heater><System-Id>3</System-Id><Operation><Heater-Equipment><System-Id>20</System-Id><Heater-Type>PET_HEATER_GAS</Heater-Type></Heater-Equipment></Operation>')
+      .replace('<Name>Chlorinator</Name>', '<Name>Chlorinator</Name><Cell-Type>CELL_TYPE_T15</Cell-Type>')
+      .replace('<Relay>', '<CSAD><System-Id>40</System-Id><Name>Smith Acid</Name></CSAD><Relay>')
+      .replace('<Name>Home</Name>', '<Name>Home</Name><Relay><System-Id>30</System-Id><Name>Smith Path</Name></Relay>');
+    use(on);
+    await discover();
+    for (const part of ['Heater 1 (PET_HEATER_GAS', 'Chlorinator 1 (CELL_TYPE_T15)', 'Unknown to this plugin: CSAD', '[not supported yet]']) {
+      assert.ok(report().includes(part), `missing ${part} in\n${report()}`);
+    }
+    assert.ok(!report().includes('Smith'));
+    assert.equal(count("doesn't know what it is: CSAD"), 1);
+  });
+
+  it('comes once while sign-in fails, and in full once it works', async () => {
+    cloud.loginStatus = 401;
+    for (let i = 0; i < 3; i++) {
+      use(on);
+      await launch();
+    }
+    assert.equal(count('support report'), 1);
+    cloud.loginStatus = 200;
+    forgetSession();
+    use(on);
+    await launch();
+    assert.equal(count('support report'), 2);
   });
 
   it('is printed once per request, not at every start', async () => {

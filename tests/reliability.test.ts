@@ -499,6 +499,12 @@ describe('distinct names (#49)', () => {
       ['Pool Light', 'Spa Light', 'Jets', 'Pool Heater', 'Pool Heater 2'],
     );
   });
+  it('leaves a unique name alone when another one becomes the same', () => {
+    assert.deepEqual(
+      distinctNames([n('Light', 'Pool'), n('Light', 'Spa'), n('Pool Light', 'Pool')]),
+      ['Pool Light 2', 'Spa Light', 'Pool Light'],
+    );
+  });
   it('never changes a tile someone already has', () => {
     assert.deepEqual(distinctNames([n('Light', 'Pool', true), n('Light', 'Spa')]), ['Light', 'Spa Light']);
     assert.deepEqual(distinctNames([n('Light', 'Pool', true), n('Light', 'Spa', true)]), ['Light', 'Light']);

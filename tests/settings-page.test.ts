@@ -71,8 +71,10 @@ describe('Find my pool', () => {
     assert.match(await message({ ...LOGIN, password: 'c' }), /Check its internet connection/);
     cloud.loginError = null;
     cloud.sites = [9];
-    cloud.msp = status(1, 'secret street 5');
+    cloud.msp = '<Response><Owner>secret street 5</Owner></Response>';
     assert.match(await message({ ...LOGIN, password: 'd' }), /does not understand/);
+    cloud.msp = status(1, 'secret street 5');
+    assert.match(await message({ ...LOGIN, password: 'e' }), /^Hayward refused to describe your pool \(status 1\)\.$/);
     assert.match(await message({}), /Enter your OmniLogic email and password/);
   });
 
