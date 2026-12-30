@@ -42,7 +42,6 @@ Tested on a simulated controller, not on real pool equipment.
   had worked. "Off" works as soon as the plugin can sign in. (#39)
 - **A rejected password is tried rarely,** even across restarts, so Hayward is
   less likely to lock your account. The plugin also recovers by itself. (#41)
-- A light can no longer get stuck after a slow command.
 - Commands give up before Apple Home does and are never sent late or twice. If
   a change doesn't last, the log says so. (#42)
 - A pump turned on after priming no longer keeps its priming speed.
