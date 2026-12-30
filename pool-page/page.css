@@ -1,0 +1,10 @@
+/* A plain stand-in until the design is ready. */
+:root { color-scheme: light dark; font: 1.125rem/1.5 system-ui, sans-serif; }
+[hidden] { display: none !important; }
+main { max-width: 40rem; margin: 0 auto; padding: 1rem; }
+input, button { font: inherit; min-height: 48px; padding: 0 1rem; box-sizing: border-box; }
+#waters { display: flex; flex-wrap: wrap; gap: 2rem; }
+#waters strong { display: block; font-size: 4rem; line-height: 1.1; }
+.old #waters, .old #items { opacity: 0.7; }
+ul { list-style: none; padding: 0; }
+li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid; }

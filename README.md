@@ -129,6 +129,9 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `exposeLights` | `true` | Show lights |
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
 | `controllerAddress` | none | Optional. Your controller's address at home, for when Hayward can't be reached |
+| `showPoolPage` | `false` | A page on your home network that shows your pool. It can't change anything yet |
+| `poolPagePasscode` | none | Needed for the pool page. At least 8 characters, and not your OmniLogic password |
+| `poolPagePort` | `8588` | Where the pool page opens. Never forward it on your router |
 | `pollIntervalSeconds` | `30` | Seconds between checks, from 15 to 600 |
 | `debug` | `false` | Log an outline of each message to and from Hayward |
 | `printSupportReport` | `false` | Print a report for a bug report in the log, once |

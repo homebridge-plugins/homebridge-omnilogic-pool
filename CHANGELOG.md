@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A pool page on your home network, to look at only.** Turn it on and set a
+  passcode, then open it on any phone or computer at home.
+
 ## [1.2.0-beta.5] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

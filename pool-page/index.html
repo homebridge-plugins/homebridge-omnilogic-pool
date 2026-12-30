@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Pool</title>
+<link rel="stylesheet" href="page.css">
+<script src="page.js" defer></script>
+</head>
+<body>
+<main>
+  <form id="pair" hidden>
+    <h1>Your pool</h1>
+    <label for="passcode">Passcode</label>
+    <input id="passcode" type="password" autocomplete="current-password" required>
+    <button>Open</button>
+    <p id="pair-message" role="alert"></p>
+    <p>The passcode is in the plugin's settings in Homebridge.</p>
+  </form>
+  <section id="pool" hidden>
+    <h1 id="name"></h1>
+    <p id="status" role="status"></p>
+    <div id="waters"></div>
+    <ul id="items"></ul>
+    <p>This page only shows. Unofficial, not made or endorsed by Hayward.</p>
+  </section>
+</main>
+</body>
+</html>

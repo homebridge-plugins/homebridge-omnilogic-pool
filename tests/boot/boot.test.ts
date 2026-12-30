@@ -29,7 +29,7 @@ before(async () => {
   tarball = path.join(work, filename);
   const extra = files
     .map((f: { path: string }) => f.path)
-    .filter((f: string) => !/^(dist\/|homebridge-ui\/|(package|config\.schema)\.json$|(README|CHANGELOG)\.md$|LICENSE$)/.test(f));
+    .filter((f: string) => !/^(dist\/|homebridge-ui\/|pool-page\/|(package|config\.schema)\.json$|(README|CHANGELOG)\.md$|LICENSE$)/.test(f));
   assert.deepEqual(extra, [], 'the package has files that users do not need');
 
   for (const file of ['fake-cloud.ts', 'fake-controller.ts', 'boot/preload.ts']) {
@@ -168,6 +168,28 @@ for (const version of versions) {
       const again = await start(bridge, { BOOT_NETWORK: 'offline' });
       await again.waitFor('could not load your pool');
       await again.stop();
+    });
+
+    test('with the pool page open on a phone', async () => {
+      const port = await freePort();
+      const poolPagePasscode = 'blue heron 42';
+      const hb = await start(newBridge([{ ...account, showPoolPage: true, poolPagePasscode, poolPagePort: port }]));
+      await hb.waitFor('the pool page is ready');
+      await hb.waitFor('tiles in Apple Home');
+      const url = `http://127.0.0.1:${port}`;
+      for (const file of ['/', '/page.js', '/page.css']) assert.equal((await fetch(url + file)).status, 200, file);
+      assert.equal((await fetch(`${url}/state`)).status, 401);
+      const paired = await fetch(`${url}/pair`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: url },
+        body: JSON.stringify({ passcode: poolPagePasscode }),
+      });
+      const Cookie = paired.headers.getSetCookie()[0].split(';')[0];
+      const state = await (await fetch(`${url}/state`, { headers: { Cookie } })).json() as any;
+      assert.equal(state.status, 'live');
+      assert.ok(state.items.length > 3);
+      // Its connection is still open, which must not hold Homebridge up.
+      assert.ok(!(await hb.stop()).includes(poolPagePasscode));
     });
 
     test('with a controller address, then started offline', async () => {

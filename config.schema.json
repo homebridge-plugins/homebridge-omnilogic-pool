@@ -285,6 +285,27 @@
         "title": "Controller Address (Optional)",
         "type": "string",
         "description": "You can leave this empty. With your controller's IP address, such as 192.168.1.50, the plugin can use your home network when Hayward can't be reached. Keep the controller off guest networks, and never forward its port on your router. Not confirmed on a real controller yet."
+      },
+      "showPoolPage": {
+        "title": "Pool Page",
+        "type": "boolean",
+        "default": false,
+        "description": "Opens a page on your home network that shows your pool on any phone or computer. It only shows; it can't change anything yet. It needs a passcode."
+      },
+      "poolPagePasscode": {
+        "title": "Pool Page Passcode",
+        "type": "string",
+        "minLength": 8,
+        "format": "password",
+        "description": "At least 8 characters, and not your OmniLogic password. Each phone asks for it once. A new passcode signs every phone out. Homebridge stores it in plain text."
+      },
+      "poolPagePort": {
+        "title": "Pool Page Port",
+        "type": "integer",
+        "default": 8588,
+        "minimum": 1024,
+        "maximum": 65535,
+        "description": "Only change this if something else uses it. Never forward it on your router; away from home, use a VPN."
       }
     }
   },
@@ -384,6 +405,17 @@
         "pollIntervalSeconds",
         "debug",
         "printSupportReport"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Pool Page",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "showPoolPage",
+        "poolPagePasscode",
+        "poolPagePort"
       ]
     }
   ]

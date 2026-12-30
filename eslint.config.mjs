@@ -15,6 +15,15 @@ export default tseslint.config(
     },
   },
   {
+    files: ['pool-page/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: Object.fromEntries(
+        ['document', 'window', 'location', 'fetch', 'setTimeout', 'clearTimeout'].map((g) => [g, 'readonly']),
+      ),
+    },
+  },
+  {
     files: ['homebridge-ui/**/*.js'],
     languageOptions: {
       sourceType: 'script',

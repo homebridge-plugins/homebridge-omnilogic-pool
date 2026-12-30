@@ -9,6 +9,7 @@ import {
 
 import {
   CONTROLLER,
+  DEFAULT_PAGE_PORT,
   DEFAULT_POLL_SECONDS,
   MAX_POLL_SECONDS,
   MIN_POLL_SECONDS,
@@ -23,6 +24,7 @@ import {
   BackyardTopology,
 } from './omnilogic-api';
 import type { HomeNetwork } from './local/home-network';
+import type { PageServer } from './page/server';
 import { ADDRESS_HINT, NotHereError, PoolApi, isAddress, readAddress } from './pool-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
@@ -72,6 +74,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private readonly realLog: Logger;
   public latestTelemetry: TelemetrySnapshot | null = null;
   public topology: BackyardTopology | null = null;
+
+  /** Null unless the owner turned the pool page on. */
+  public page: PageServer | null = null;
 
   private pollTimer: NodeJS.Timeout | null = null;
   private refreshTimer: NodeJS.Timeout | null = null;
@@ -135,6 +140,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
     hbApi.on('didFinishLaunching', () => {
       this.discoverWithBackoff();
+      void this.openPage();
       // Its own clock: "off" can work while the pool status doesn't.
       this.offTimerCheck = setInterval(() => this.checkOffTimers(), OFF_TIMER_CHECK_MS);
     });
@@ -142,6 +148,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     hbApi.on('shutdown', () => {
       this.shuttingDown = true;
       this.api.stop();
+      this.page?.stop();
       if (this.pollTimer) clearInterval(this.pollTimer);
       if (this.offTimerCheck) clearInterval(this.offTimerCheck);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
@@ -181,6 +188,48 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         `OmniLogic: the home network part of the plugin could not start (${err?.name}), so the plugin only uses Hayward's cloud.`,
       );
       return null;
+    }
+  }
+
+  /** Optional as well: a problem with the page never touches the tiles. */
+  private async openPage(): Promise<void> {
+    if (this.config.showPoolPage !== true) return;
+    const passcode = String(this.config.poolPagePasscode ?? '');
+    const port = Number(this.config.poolPagePort ?? DEFAULT_PAGE_PORT);
+    const no = (why: string) => this.realLog.warn(`OmniLogic: the pool page is off. ${why}`);
+    if (passcode.length < 8) return no('Set a passcode of at least 8 characters in the plugin settings.');
+    if (passcode === this.config.password) return no('Its passcode must not be your OmniLogic password.');
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return no('Its port must be from 1024 to 65535.');
+    try {
+      // Loaded only here, so nobody without the page runs any of it.
+      const [{ PageServer }, { PageView }] = await Promise.all([import('./page/server'), import('./page/view')]);
+      if (this.shuttingDown) return;
+      const view = new PageView();
+      this.page = new PageServer({
+        port,
+        passcode,
+        folder: this.hbApi.user.persistPath(),
+        log: this.log,
+        state: () => view.read({
+          topology: this.topology,
+          snap: this.latestTelemetry,
+          isCurrent: this.isCurrent(this.latestTelemetry?.timestamp),
+          atHome: !!this.network?.isHome,
+          units: this.config.temperatureUnits === 'C' ? 'C' : 'F',
+          hiddenIds: this.hiddenIds,
+          notFireIds: this.notFireIds,
+          offAt: new Map(
+            this.accessories.flatMap(({ context: c }) =>
+              c.offAt === undefined || SENSORS.has(c.kind) ? [] : [[c.equipmentId, c.offAt] as const]),
+          ),
+        }),
+      });
+      await this.page.start();
+      this.log.info(`OmniLogic: the pool page is ready at port ${port} of this computer, such as http://homebridge.local:${port}. It only shows your pool and can't change anything.`);
+    } catch (err: any) {
+      no(err?.code === 'EADDRINUSE'
+        ? `Something else already uses port ${port}. Choose another in the plugin settings.`
+        : `It could not start (${err?.code ?? err?.name}).`);
     }
   }
 

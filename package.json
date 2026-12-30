@@ -74,6 +74,7 @@
   "files": [
     "dist",
     "homebridge-ui",
+    "pool-page",
     "config.schema.json",
     "CHANGELOG.md"
   ]

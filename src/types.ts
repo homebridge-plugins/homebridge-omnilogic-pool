@@ -34,6 +34,10 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   offTimers?: { equipmentId?: number; minutes?: number }[];
   /** The controller on the home network, for when Hayward can't be reached. */
   controllerAddress?: string;
+  /** A page on the home network that shows the pool. Needs a passcode. */
+  showPoolPage?: boolean;
+  poolPagePasscode?: string;
+  poolPagePort?: number;
   /** Print a report for a bug report once. */
   printSupportReport?: boolean;
   debug?: boolean;

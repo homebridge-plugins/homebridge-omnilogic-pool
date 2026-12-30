@@ -12,6 +12,9 @@ export const OMNILOGIC_APP_ID = 'tzwqg83jvkyurxblidnepmachs';
 /** Where a controller listens. An object, so that tests can move it. */
 export const CONTROLLER = { port: 10444 };
 
+/** Homebridge itself uses 8581. */
+export const DEFAULT_PAGE_PORT = 8588;
+
 export const DEFAULT_POLL_SECONDS = 30;
 export const MIN_POLL_SECONDS = 15;
 export const MAX_POLL_SECONDS = 600;
