@@ -5,6 +5,8 @@ import {
   buildRequestXml,
   buildTopology,
   collectTelemetryNodes,
+  parseXml,
+  statusById,
   encodeValue,
   escapeXml,
   extractEmbeddedPayload,
@@ -225,6 +227,24 @@ describe('readSystemId', () => {
     assert.equal(readSystemId({ SystemId: 8 }), 8);
     assert.equal(readSystemId({ systemId: 9 }), 9);
     assert.equal(readSystemId({}), 0);
+  });
+});
+
+describe('statusById', () => {
+  it('reads the reply of a real controller with everything off', () => {
+    // Only the site's number and the dates were changed.
+    const byId = statusById(parseXml(
+      '<STATUS version="1.0"><Backyard systemId="123456" statusVersion="12" airTemp="62" status="4" state="1" configUpdatedTime="2026-01-01T00:00:00.000Z" datetime="2026-01-02T00:00:00.0000000" /><BodyOfWater systemId="1" flow="255" waterTemp="-1" /><Filter systemId="2" valvePosition="1" filterSpeed="0" filterState="0" lastSpeed="100" /><VirtualHeater systemId="3" Current-Set-Point="88" enable="no" /><Heater systemId="4" heaterState="0" enable="yes" /><Chlorinator systemId="12" operatingMode="1" Timed-Percent="60" scMode="0" chlrError="0" chlrAlert="2048" avgSaltLevel="3200" instantSaltLevel="0" status="2" enable="0" /><CSAD systemId="0" ph="" orp="" status="0" mode="0" /><Group systemId="18" groupState="0" /></STATUS>',
+    ));
+    assert.equal(String(byId.get(0)['@_airTemp']), '62');
+    assert.equal(String(byId.get(0)['@_state']), '1');
+    assert.equal(byId.get(0)['@_ph'], undefined);
+    assert.equal(byId.get(3)['@_enable'], 'no');
+  });
+
+  it('knows nothing about the controller when the reply leaves it out', () => {
+    const byId = statusById(parseXml('<STATUS><Filter systemId="2" filterState="0"/><CSAD systemId="0" mode="0"/></STATUS>'));
+    assert.deepEqual([...byId.keys()], [2]);
   });
 });
 

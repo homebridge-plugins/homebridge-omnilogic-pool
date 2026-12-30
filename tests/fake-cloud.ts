@@ -111,15 +111,16 @@ export class FakeCloud {
   /** Broken rules. The tests fail if there are any. */
   violations: string[] = [];
 
+  /** Laid out like the reply for a real controller: its ID is the site's. */
   telemetry(): string {
     const s = this.state;
-    return `<STATUS version="1.11"><Backyard systemId="0" airTemp="${this.airTemp}" state="${this.backyardState}"/>
+    return `<STATUS version="1.0"><Backyard systemId="${this.sites[0]}" statusVersion="12" airTemp="${this.airTemp}" status="4" state="${this.backyardState}"/>
       <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
       <Filter systemId="2" filterState="${this.filterState ?? (s.filterSpeed ? 1 : 0)}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
-      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/>${this.extraStatus}</STATUS>`;
+      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/><CSAD systemId="0" ph="" orp="" status="0" mode="0"/>${this.extraStatus}</STATUS>`;
   }
 
   async answerSignIn(config: InternalAxiosRequestConfig): Promise<any> {

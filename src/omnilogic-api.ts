@@ -13,7 +13,7 @@ import {
   RequestParameter,
   buildRequestXml,
   buildTopology,
-  collectTelemetryNodes,
+  statusById,
   deepFind,
   extractEmbeddedPayload,
   extractParameters,
@@ -155,7 +155,7 @@ export class OmniLogicApi {
     const inner =
       extractEmbeddedPayload(xml, ['STATUS', 'Status', 'Backyard']) ??
       parseXml(xml);
-    const byId = collectTelemetryNodes(inner);
+    const byId = statusById(inner);
     if (byId.size === 0) {
       throw new Error('OmniLogic: telemetry response contained no equipment.');
     }
