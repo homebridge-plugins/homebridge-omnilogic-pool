@@ -21,7 +21,7 @@ export interface PageItem {
   targetF?: number;
   heating?: boolean;
   /** Pumps: what the controller is doing with it, if that isn't simply on or off. */
-  doing?: 'priming' | 'paused' | 'stopping';
+  doing?: 'priming' | 'paused' | 'stopping' | 'kept on';
   /** Lights: the color or show it plays. */
   show?: string;
   /** When the plugin turns it off. */
@@ -169,7 +169,8 @@ function pumpPhase(node: any): PageItem['doing'] {
   const state = num(node?.['@_filterState']);
   if (state === 2 || state === 10) return 'priming';
   if (state === 7) return 'paused';
-  return isWindingDown(node) ? 'stopping' : undefined;
+  if (state === 3 || state === 4 || state === 6) return 'stopping';
+  return isWindingDown(node) ? 'kept on' : undefined;
 }
 
 function heaterOn(node: any): boolean | undefined {

@@ -15,19 +15,30 @@ const time = (at) => {
   return date.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
 };
 
+const DOING = {
+  priming: 'priming',
+  paused: 'paused by the controller',
+  stopping: 'stopping',
+  'kept on': 'kept on by the controller',
+};
+
 function describe(item, state) {
-  const was = state.status === 'old' ? 'Was ' : '';
-  if (item.doing === 'paused') return `${was}${was ? 'paused' : 'Paused'} by the controller`;
-  if (item.on === undefined) return 'Not known';
+  const isOld = state.status === 'old';
   const more = [];
-  if (item.doing) more.push(item.doing);
-  if (item.heating) more.push(item.on ? 'heating' : 'but still heating');
+  let word = item.on === undefined ? 'not known' : item.on ? 'on' : 'off';
+  if (item.doing) {
+    word = DOING[item.doing];
+  } else if (item.heating && !item.on) {
+    word = item.on === false ? 'switched off, but still heating' : 'heating';
+  } else if (item.heating) {
+    more.push('heating');
+  }
   if (item.on && item.speed) more.push(`${item.speed}%`);
   if (item.on && item.show) more.push(item.show);
   if (item.on && item.targetF) more.push(`set to ${degrees(item.targetF, state.units)}`);
-  if (item.on && item.offAt && !was) more.push(item.offAt > state.now ? `off at ${time(item.offAt)}` : 'turning off');
-  const word = item.on ? 'on' : 'off';
-  return [was ? was + word : word[0].toUpperCase() + word.slice(1), ...more].join(', ');
+  if (item.on && item.offAt && !isOld) more.push(item.offAt > state.now ? `off at ${time(item.offAt)}` : 'turning off');
+  const text = [isOld ? `was ${word}` : word, ...more].join(', ');
+  return text[0].toUpperCase() + text.slice(1);
 }
 
 function show(state) {

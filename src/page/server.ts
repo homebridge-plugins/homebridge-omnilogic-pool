@@ -4,7 +4,7 @@ import { BlockList, isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import * as path from 'node:path';
 import type { Logger } from 'homebridge';
-import { PAIRED_SECONDS, Passcode } from './passcode';
+import { BUSY_MS, PAIRED_SECONDS, Passcode, clock } from './passcode';
 import type { PageState } from './view';
 
 const FOLDER = path.join(__dirname, '..', '..', 'pool-page');
@@ -15,6 +15,7 @@ const FILES: Record<string, [file: string, type: string]> = {
 };
 /** A browser opens at most six. */
 const SOCKETS_PER_ADDRESS = 32;
+const SAY_AGAIN_MS = 60 * 60_000;
 const PORT_TRIES = 5;
 const PORT_RETRY_MS = 3000;
 const MAX_BODY = 1024;
@@ -29,12 +30,13 @@ for (const [net, bits] of [['::1', 128], ['fc00::', 7], ['fe80::', 10]] as const
 /**
  * With IPv6, devices at home can have public addresses. Those that share the
  * network part with this computer are at home too. It can change at any time.
+ * A VPN tunnel has no hardware address, and its neighbors are strangers.
  */
 function isNeighbor(address: string): boolean {
   const own = new BlockList();
   for (const list of Object.values(networkInterfaces())) {
     for (const i of list ?? []) {
-      if (i.family === 'IPv6' && !i.internal) own.addSubnet(i.address, 64, 'ipv6');
+      if (i.family === 'IPv6' && !i.internal && i.mac !== '00:00:00:00:00:00') own.addSubnet(i.address, 64, 'ipv6');
     }
   }
   return own.check(address, 'ipv6');
@@ -72,7 +74,7 @@ export class PageServer {
   private server: Server | null = null;
   private passcode!: Passcode;
   private isStopped = false;
-  private readonly said = new Set<string>();
+  private readonly said = new Map<string, number>();
   private files: Record<string, [body: Buffer, type: string]> = {};
   private readonly sockets = new Map<string, number>();
   /** Services on one host name see each other's cookies, so say whose it is. */
@@ -90,7 +92,13 @@ export class PageServer {
     }
     if (this.isStopped) return 0;
     const limits = { requestTimeout: 10_000, headersTimeout: 5_000, connectionsCheckingInterval: 2_000, maxHeaderSize: 8192 };
+    const busy = new WeakSet<object>();
     const server = createServer(limits, (req, res) => {
+      // Browsers wait for each answer. Thousands of requests sent at once on one
+      // connection would all be answered in memory first.
+      if (busy.has(req.socket)) return void req.socket.destroy();
+      busy.add(req.socket);
+      res.once('close', () => busy.delete(req.socket));
       this.answer(req, res).catch((err) => {
         this.options.log.debug('OmniLogic: the pool page had a problem.', String(err?.message));
         if (!res.headersSent) this.send(res, 500, { error: 'problem' });
@@ -187,20 +195,20 @@ export class PageServer {
       return this.send(res, 200, {});
     }
     if (result === 0) return this.send(res, 401, { error: 'wrong' });
-    this.sayOnce('Someone entered a wrong passcode for the pool page many times. If it was not you, check who is on your network.');
+    if (result !== BUSY_MS) this.saySometimes('Someone entered a wrong passcode for the pool page many times. If it was not you, check who is on your network.');
     const seconds = Math.ceil(result / 1000);
     res.setHeader('Retry-After', String(seconds));
     this.send(res, 429, { error: 'wait', seconds });
   }
 
   private refuse(res: ServerResponse, why: string): void {
-    this.sayOnce(`The pool page refused to open, because ${why}.`);
+    this.saySometimes(`The pool page refused to open, because ${why}.`);
     this.send(res, 403, Buffer.from(`This page did not open, because ${why}.\n`), 'text/plain; charset=utf-8');
   }
 
-  private sayOnce(text: string): void {
-    if (this.said.has(text)) return;
-    this.said.add(text);
+  private saySometimes(text: string): void {
+    if (clock.now() - (this.said.get(text) ?? -Infinity) < SAY_AGAIN_MS) return;
+    this.said.set(text, clock.now());
     this.options.log.warn(`OmniLogic: ${text}`);
   }
 

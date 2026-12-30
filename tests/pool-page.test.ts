@@ -160,7 +160,7 @@ describe('who may see the pool page', () => {
     assert.equal((await pair()).status, 200);
   });
 
-  it('has a limit for all guesses together, which one device can\'t reach', async () => {
+  it('has a limit for all guesses together, which one address can\'t reach', async () => {
     const folder = path.join(storage, 'persist');
     const lock = await Passcode.open(folder, PASSCODE);
     for (let i = 0; i < 12; i++) {
@@ -180,6 +180,24 @@ describe('who may see the pool page', () => {
     await new Promise((r) => idleOnes[59].once('close', r));
     assert.equal((await ask('/')).status, 200);
     idleOnes.forEach((s) => s.destroy());
+  });
+
+  it('answers one request at a time on a connection, so a flood can\'t fill the memory', async () => {
+    await open();
+    const flood = net.connect(port, '127.0.0.1').on('error', () => undefined);
+    let answers = 0;
+    flood.on('data', (d) => (answers += d.toString().split('HTTP/1.1 ').length - 1));
+    flood.write(`GET /page.js HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`.repeat(2000));
+    await new Promise((r) => flood.once('close', r));
+    assert.ok(answers <= 1, String(answers));
+    assert.equal((await ask('/')).status, 200);
+  });
+
+  it('pairs several phones at the same moment, without a false alarm', async () => {
+    await open();
+    const all = await Promise.all(Array.from({ length: 6 }, () => pair()));
+    assert.deepEqual(all.map((a) => a.status), [200, 200, 200, 200, 200, 200]);
+    assert.equal(logged('wrong passcode').length, 0);
   });
 
   it('refuses other websites, other names and proxies', async () => {
@@ -335,6 +353,11 @@ describe('what the pool page says', () => {
     const cookie = cookieOf(await pair());
     assert.equal(item(await state(cookie), 'Filter Pump').doing, 'priming');
     assert.deepEqual((await state(cookie)).json.waters, []);
+    for (const [reported, doing] of [[3, 'stopping'], [6, 'stopping'], [5, 'kept on'], [11, 'kept on'], [1, undefined]] as const) {
+      cloud.filterState = reported;
+      await poll();
+      assert.equal(item(await state(cookie), 'Filter Pump').doing, doing);
+    }
     cloud.filterState = 7;
     await poll();
     const paused = item(await state(cookie), 'Filter Pump');
