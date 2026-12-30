@@ -80,7 +80,6 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private readonly offTimers = new Map<number, number>();
   private offTimerCheck: NodeJS.Timeout | null = null;
   /** Removed tiles whose equipment still has to be turned off. */
-  private readonly retired = new Set<BaseAccessory>();
   private alarmsNotBefore = -Infinity;
   private alarmsKnownAt = Date.now();
   private pollNotBefore = 0;
@@ -199,7 +198,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private logOffTimers(): void {
     for (const [id, minutes] of this.offTimers) {
       const tile = this.accessories.find(
-        ({ context: c }) => c.equipmentId === id && !SENSORS.has(c.kind),
+        ({ UUID, context: c }) =>
+          c.equipmentId === id && !SENSORS.has(c.kind) && !this.handlers.get(UUID)?.leaving,
       );
       if (tile) {
         this.log.info(
@@ -214,9 +214,14 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 
   private checkOffTimers(): void {
-    for (const handler of [...this.handlers.values(), ...this.retired]) {
+    for (const handler of this.handlers.values()) {
       handler.checkOffTimer();
     }
+    this.unregister(
+      this.accessories.filter(
+        (a) => this.handlers.get(a.UUID)?.leaving && a.context.offAt === undefined,
+      ),
+    );
   }
 
   /** Ask for alarms now and then. A failure here never affects other tiles. */
@@ -325,7 +330,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private broadcast(snap: TelemetrySnapshot): void {
     this.latestTelemetry = snap;
-    for (const handler of [...this.handlers.values(), ...this.retired]) {
+    for (const handler of this.handlers.values()) {
       try {
         handler.receive(snap);
       } catch (err: any) {
@@ -559,7 +564,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         // hiding that ID is for. It has its own setting.
         const wanted = shown && (kind === 'spaReady' || !this.hiddenIds.has(e.systemId));
         const canBurn = kind === 'pump' || kind === 'relay';
-        found.push({ ctx, wanted: wanted && (!canBurn || this.allowFire(e, ctx)) });
+        const allowed = !canBurn || this.allowFire(e, ctx);
+        if (ctx.fire) ctx.slider = undefined;
+        found.push({ ctx, wanted: wanted && allowed });
       };
 
       const showHeaters = cfg.exposeHeaters !== false;
@@ -767,6 +774,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           offAt: old.offAt ?? ctx.offAt,
           announcedF: old.announcedF,
           alertOpen: old.alertOpen,
+          alertForService: old.alertForService,
         };
         existing.displayName = ctx.name;
         this.bindHandler(existing);
@@ -822,12 +830,26 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         }.`,
       );
     }
-    if (!remove.length) return;
-    this.hbApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, remove);
-    for (const a of remove) {
+    // One with a running timer stays until it is off, so that a restart can't
+    // forget it. See checkOffTimers().
+    const isRunning = (a: PlatformAccessory<AccessoryContext>) =>
+      a.context?.offAt !== undefined && this.handlers.has(a.UUID);
+    for (const a of remove.filter(isRunning)) {
+      this.handlers.get(a.UUID)!.leave();
+      this.log.info(
+        `OmniLogic: "${a.displayName}" was on with a timer, so the plugin turns it off and then removes its tile.`,
+      );
+    }
+    this.unregister(remove.filter((a) => !isRunning(a)));
+  }
+
+  private unregister(gone: PlatformAccessory<AccessoryContext>[]): void {
+    if (!gone.length) return;
+    this.hbApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, gone);
+    for (const a of gone) {
       this.accessories.splice(this.accessories.indexOf(a), 1);
       const handler = this.handlers.get(a.UUID);
-      if (handler?.retire()) this.retired.add(handler);
+      if (handler) handler.removed = true;
       this.handlers.delete(a.UUID);
     }
   }

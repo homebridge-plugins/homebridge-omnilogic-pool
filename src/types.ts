@@ -74,6 +74,8 @@ export interface AccessoryContext {
   announcedF?: number;
   /** Whether Pool Needs Attention is open, so a restart doesn't repeat it. */
   alertOpen?: boolean;
+  /** It opened for service mode only, with no alarm known. */
+  alertForService?: boolean;
   /** Set once limits and fire checks were made, so turning on is safe. */
   checked?: boolean;
   /** What the controller last said, for replies that leave it out. */

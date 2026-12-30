@@ -195,10 +195,11 @@ export class LightAccessory extends BaseAccessory {
       this.offTimer.start();
     }
     this.offAskedAt = on ? -Infinity : Date.now();
+    const { starts } = this.offTimer;
     await this.applySet(this.ctx.name, this.on, on, () =>
       this.request({ on }),
     );
-    if (!on) this.offTimer.offAccepted();
+    if (!on) this.offTimer.offAccepted(starts);
     this.publish();
   }
 

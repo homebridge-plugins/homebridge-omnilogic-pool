@@ -7,6 +7,8 @@ const AFTER_ACCEPTED = [4, 8, 20];
 const MAX_ACCEPTED = 6;
 /** Off this long without Apple Home asking means someone turned it off. */
 const OFF_ELSEWHERE_MS = 10 * 60_000;
+/** One status says nothing about a long time before it. */
+const MAX_COVERED_MS = 2 * 60_000;
 
 export interface TimerHost {
   name(): string;
@@ -25,11 +27,12 @@ export interface TimerHost {
  * late status or an odd reply must never leave a heater running.
  */
 export class OffTimer {
-  /** What to go back to if the controller refuses to turn it on. */
-  private undo: { offAt: number | undefined } | null = null;
+  /** Counts the times it was turned on, to know which one an "off" came after. */
+  starts = 0;
   private askedOff = false;
   private offReadings = 0;
-  private offSince: number | null = null;
+  private offForMs = 0;
+  private offSeenAt: number | null = null;
   private accepted = 0;
   private failures = 0;
   private skip = 0;
@@ -42,29 +45,25 @@ export class OffTimer {
     return this.busy && this.failures > 0;
   }
 
-  /** Call before sending "on": it can work even if no answer comes back. */
+  /**
+   * Call before sending "on": it can work even if no answer comes back. A
+   * refusal doesn't undo this, because another "on" sent at the same time may
+   * have worked. If nothing did, the reported "off" ends the timer.
+   */
   start(): void {
+    this.starts += 1;
     const minutes = this.host.minutes();
     if (minutes === undefined) return;
-    this.undo ??= { offAt: this.host.offAt() };
     this.reset();
     this.host.setOffAt(Date.now() + minutes * 60_000);
   }
 
-  /** A command was answered, or its outcome is unknown. */
-  keep(): void {
-    this.undo = null;
-  }
-
-  /** The controller said no, so it wasn't turned on. */
-  cancelStart(): void {
-    if (this.undo) this.host.setOffAt(this.undo.offAt);
-    this.undo = null;
-  }
-
-  /** An "off" was accepted, which doesn't mean yet that it happened. */
-  offAccepted(): void {
-    if (this.askedOff) return;
+  /**
+   * An "off" was accepted, which doesn't mean yet that it happened. Pass
+   * `starts` from when it was sent: it says nothing about a later "on".
+   */
+  offAccepted(starts: number): void {
+    if (this.askedOff || starts !== this.starts) return;
     this.askedOff = true;
     this.offReadings = 0;
   }
@@ -74,14 +73,16 @@ export class OffTimer {
     if (this.host.offAt() === undefined) return;
     if (isOn) {
       this.offReadings = 0;
-      this.offSince = null;
+      this.offForMs = 0;
+      this.offSeenAt = null;
       return;
     }
     this.offReadings += 1;
-    this.offSince ??= Date.now();
-    const isOff = this.askedOff
-      ? this.offReadings >= 2
-      : this.offReadings >= 3 && Date.now() - this.offSince >= OFF_ELSEWHERE_MS;
+    const now = Date.now();
+    const gap = Math.max(0, now - (this.offSeenAt ?? now));
+    this.offForMs += Math.min(gap, MAX_COVERED_MS);
+    this.offSeenAt = now;
+    const isOff = this.askedOff ? this.offReadings >= 2 : this.offForMs >= OFF_ELSEWHERE_MS;
     if (isOff) this.finish();
   }
 
@@ -145,14 +146,14 @@ export class OffTimer {
 
   private finish(): void {
     this.reset();
-    this.undo = null;
     this.host.setOffAt(undefined);
   }
 
   private reset(): void {
     this.askedOff = false;
     this.offReadings = 0;
-    this.offSince = null;
+    this.offForMs = 0;
+    this.offSeenAt = null;
     this.accepted = 0;
     this.failures = 0;
     this.skip = 0;

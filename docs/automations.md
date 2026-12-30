@@ -31,6 +31,9 @@ and 60 minutes under **Turn Off After a Set Time**, and restart. If Homebridge o
 the internet is down at that moment, it's turned off within about five minutes of
 both being back, even if that is days later and something else had turned it on.
 
+The timer can't tell who turned something on. If it goes off and on again at the
+pool within about 10 minutes, the old time still counts, so it may turn off early.
+
 ## Tell me when the spa is ready
 
 1. In the plugin's settings, turn on **Spa Ready Alert** and restart.

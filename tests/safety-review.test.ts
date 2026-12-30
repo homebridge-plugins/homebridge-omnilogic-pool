@@ -2,7 +2,7 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MSP } from './fake-cloud';
+import { MSP, status } from './fake-cloud';
 import {
   characteristic, clearLogs, cloud, discover, forgetSession, hb, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
 } from './harness';
@@ -123,16 +123,91 @@ describe('a timer never forgets equipment that is on', () => {
     await heaterFor(60);
     restart({ ...timer(3, 60), hideEquipmentIds: [3] });
     await launch();
-    assert.ok(!names().includes('Pool Heater'));
-    const update = mock.method(hb, 'updatePlatformAccessories');
     await wait(30_000);
     assert.equal(offs(), 1);
+    await assert.rejects(heat(1));
     cloud.state.heater = 'no';
+    await wait(2 * MIN);
+    assert.ok(!names().includes('Pool Heater'));
+    const update = mock.method(hb, 'updatePlatformAccessories');
     await wait(5 * MIN);
     assert.equal(offs(), 1);
     const updated = update.mock.calls.flatMap((c) => c.arguments[0] as { displayName: string }[]);
     assert.ok(!updated.some((a) => a.displayName === 'Pool Heater'));
     update.mock.restore();
+  });
+
+  it('when its tile is hidden and Homebridge restarts again', async () => {
+    await heaterFor(60);
+    for (let i = 0; i < 2; i++) {
+      restart({ ...timer(3, 60), hideEquipmentIds: [3] });
+      await launch();
+    }
+    await wait(30_000);
+    assert.ok(offs() >= 1);
+    cloud.state.heater = 'no';
+    await wait(2 * MIN);
+    assert.ok(!names().includes('Pool Heater'));
+  });
+
+  it('when a scene sets a temperature that is refused', async () => {
+    await start(timer(3, 10));
+    cloud.faults = [{ status: 200, data: status(5) }];
+    const scene = await Promise.allSettled([
+      write('Pool Heater', 'Thermostat', 'TargetTemperature', 30), heat(1),
+    ]);
+    assert.deepEqual(scene.map((s) => s.status), ['rejected', 'fulfilled']);
+    cloud.state.heater = 'yes';
+    await wait(11 * MIN);
+    assert.ok(offs() >= 1);
+  });
+
+  it('when the first of two taps is refused', async () => {
+    await start(timer(5, 10));
+    cloud.faults = [{ status: 200, data: status(5) }];
+    const on = () => write('Waterfall', 'Switch', 'On', true);
+    await Promise.allSettled([on(), on()]);
+    cloud.state.relay = 1;
+    await wait(11 * MIN);
+    assert.ok(offs() >= 1);
+  });
+
+  for (const lag of [0, 30_000, 45_000, 90_000]) {
+    it(`when it is turned on during an "off", reported ${lag / 1000} s later`, async () => {
+      await heaterFor(10);
+      await wait(MIN);
+      cloud.delay = (n) => (n === 'SetHeaterEnable' ? 1_000 : 0);
+      const off = heat(0);
+      await idle(20);
+      const on = heat(1);
+      mock.timers.tick(1_000);
+      await idle(20);
+      mock.timers.tick(1_000);
+      await Promise.all([off, on]);
+      cloud.delay = () => 0;
+      cloud.sent = [];
+      cloud.state.heater = 'no';
+      await wait(lag, 15_000);
+      cloud.state.heater = 'yes';
+      await wait(11 * MIN);
+      assert.ok(offs() >= 1);
+    });
+  }
+
+  it('when an outage follows a slow status', async () => {
+    await start(timer(3, 60));
+    await heat(1);
+    await wait(75_000, 15_000);
+    cloud.telemetryDown = true;
+    await wait(12 * MIN);
+    cloud.telemetryDown = false;
+    // The next tries are up to 5 minutes apart, so give it one stale answer.
+    const polls = cloud.reads.length;
+    while (cloud.reads.length === polls) await wait(5_000, 5_000);
+    assert.ok(offAt('Pool Heater'));
+    cloud.state.heater = 'yes';
+    await wait(60 * MIN);
+    assert.ok(offs() >= 1);
   });
 
   it('when the equipment moves to another pool', async () => {
@@ -167,11 +242,15 @@ describe('a timer behaves', () => {
     assert.ok(logs.filter((l) => /^(warn|error)/.test(l)).length <= 3);
   });
 
-  it('starts none when the controller refuses to turn it on', async () => {
-    await start(timer(5, 10));
+  it('ends by itself when the controller refused to turn it on', async () => {
+    await start(timer(5, 60));
     cloud.setStatus = 5;
     await assert.rejects(write('Waterfall', 'Switch', 'On', true));
+    cloud.setStatus = 0;
+    await wait(12 * MIN);
     assert.equal(offAt('Waterfall'), undefined);
+    await wait(60 * MIN);
+    assert.equal(offs(), 0);
   });
 
   it('ends when someone turns the equipment off at the pool', async () => {
@@ -259,6 +338,28 @@ describe('alerts tell the truth', () => {
     await launch();
     await wait(5 * MIN);
     assert.ok(!seen.includes(0), JSON.stringify(seen));
+    assert.equal(alert(), 1);
+  });
+
+  it('Pool Needs Attention reports each service, even without the alarms', async () => {
+    cloud.alarmsRefused = true;
+    await start({ showPoolAlert: true });
+    const seen: unknown[] = [];
+    characteristic('Pool Needs Attention', 'ContactSensor', 'ContactSensorState')
+      .on('change', (c: any) => c.newValue !== c.oldValue && seen.push(c.newValue));
+    for (const state of ['2', '1', '2']) {
+      cloud.backyardState = state;
+      await wait(2 * MIN);
+    }
+    assert.deepEqual(seen, [1, 0, 1]);
+  });
+
+  it('Pool Needs Attention stays open for an alarm once the list fails', async () => {
+    cloud.alarms = 1;
+    await start({ showPoolAlert: true });
+    await wait(2 * MIN);
+    cloud.alarmsRefused = true;
+    await wait(30 * MIN);
     assert.equal(alert(), 1);
   });
 
@@ -367,5 +468,31 @@ describe('the support report', () => {
     const reports = logs.filter((l) => l.includes('support report'));
     assert.equal(reports.length, 1);
     assert.ok(!reports[0].includes('not loaded'));
+  });
+});
+
+describe('a fire feature', () => {
+  it('that is renamed never turns on, also with a speed slider', async () => {
+    const pump = (name: string) => MSP.replace(
+      '<Heater>',
+      `<Pump><System-Id>7</System-Id><Name>${name}</Name><Type>PMP_VARIABLE_SPEED_PUMP</Type><Min-Pump-Speed>20</Min-Pump-Speed><Max-Pump-Speed>100</Max-Pump-Speed></Pump><Heater>`,
+    );
+    const config = { showFireFeatures: true, pumpSliderEquipmentIds: [7] };
+    cloud.extraStatus = '<Pump systemId="7" pumpState="0" pumpSpeed="0" lastSpeed="60"/>';
+    cloud.msp = pump('Fire Bowl Pump');
+    await start(config);
+    cloud.msp = pump('Bowl Pump');
+    restart(config);
+    await launch();
+    const tile = platform.accessories.find((a) => a.context.equipmentId === 7)!;
+    assert.equal(tile.context.fire, true);
+    assert.ok(!tile.getService(hb.hap.Service.Fan));
+    await assert.rejects(write(tile.displayName, 'Switch', 'On', true));
+    // Even a slider left from before refuses.
+    tile.context.slider = true;
+    (platform as any).bindHandler(tile);
+    await assert.rejects(write(tile.displayName, 'Fan', 'On', true));
+    await assert.rejects(write(tile.displayName, 'Fan', 'RotationSpeed', 50));
+    assert.deepEqual(cloud.sent, []);
   });
 });

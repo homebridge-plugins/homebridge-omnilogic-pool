@@ -198,6 +198,7 @@ export class HeaterAccessory extends BaseAccessory {
       }
     }
     if (want) this.offTimer.start();
+    const { starts } = this.offTimer;
     await this.runApiSet(name, this.enabled, want, async (deadline) => {
       if (want && this.reportedF !== null && this.reportedF > this.limitsF.max) {
         // Otherwise turning it on would heat past the owner's limit.
@@ -218,7 +219,7 @@ export class HeaterAccessory extends BaseAccessory {
         deadline,
       );
     }, !want);
-    if (!want) this.offTimer.offAccepted();
+    if (!want) this.offTimer.offAccepted(starts);
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {

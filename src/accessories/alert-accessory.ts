@@ -33,7 +33,10 @@ abstract class AlertAccessory extends BaseAccessory {
   }
 
   protected publish(): void {
-    if (!this.isKnown()) return;
+    if (this.isKnown()) this.push();
+  }
+
+  protected push(): void {
     this.service.updateCharacteristic(
       this.platform.Characteristic.ContactSensorState,
       this.state,
@@ -123,7 +126,10 @@ export class PoolAlertAccessory extends AlertAccessory {
         : count === undefined
           ? null
           : '';
-    const isWrong = reason === null ? null : !!reason;
+    // Without the alarms, only the end of a service can be told.
+    const isOver = reason === null && this.ctx.alertForService;
+    const isWrong = isOver ? false : reason === null ? null : !!reason;
+    if (reason) this.accessory.context.alertForService = !count;
     this.sameChecks = isWrong === this.last ? this.sameChecks + 1 : 1;
     this.last = isWrong;
     if (isWrong === null || this.sameChecks < 2 || this.ctx.alertOpen === isWrong) return;
@@ -132,7 +138,9 @@ export class PoolAlertAccessory extends AlertAccessory {
     }
     this.isOpen = isWrong;
     this.accessory.context.alertOpen = isWrong;
+    if (!isWrong) this.accessory.context.alertForService = undefined;
     this.save();
-    this.publish();
+    // Even if the alarms are unknown now, or the next alert would be missed.
+    this.push();
   }
 }

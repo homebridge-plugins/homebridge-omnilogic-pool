@@ -99,17 +99,10 @@ export class SwitchAccessory extends BaseAccessory {
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    if (on && this.ctx.fire) {
-      this.platform.log.warn(
-        `${this.ctx.name}: not turned on. This plugin can only turn fire features off, because nobody may be watching the flame.`,
-      );
-      this.publish();
-      const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
-      throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
-    }
     if (on) this.requireReady();
     const command = on ? this.onValue() : 0;
     if (on) this.offTimer.start();
+    const { starts } = this.offTimer;
     await this.runApiSet(this.ctx.name, this.on, on, (deadline) =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
@@ -120,7 +113,7 @@ export class SwitchAccessory extends BaseAccessory {
       ),
       !on,
     );
-    if (!on) this.offTimer.offAccepted();
+    if (!on) this.offTimer.offAccepted(starts);
   }
 
   /** Pumps take a speed percentage; relays are plain 1/0. */

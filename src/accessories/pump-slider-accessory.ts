@@ -93,11 +93,12 @@ export class PumpSliderAccessory extends BaseAccessory {
   /** Goes ahead of everything, and cancels a speed that hasn't been sent yet. */
   protected async turnOff(): Promise<void> {
     this.wanted = null;
+    const { starts } = this.offTimer;
     await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
       this.send(0, deadline),
       true,
     );
-    this.offTimer.offAccepted();
+    this.offTimer.offAccepted(starts);
     this.publish();
   }
 

@@ -3,7 +3,6 @@ import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { OptimisticValue } from './optimistic-value';
-import { RefusedError } from '../errors';
 import { OffTimer, TimerHost } from './off-timer';
 import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
 
@@ -106,12 +105,12 @@ export abstract class BaseAccessory {
     this.offTimer.check();
   }
 
-  /** Its tile is gone. True if it still has to be turned off. */
-  retire(): boolean {
-    this.removed = true;
-    this.listed = false;
+  /** Its tile is on its way out. It stays while something has to be turned off. */
+  leaving = false;
+
+  leave(): void {
+    this.leaving = true;
     this.offTimer.hurry();
-    return this.ctx.offAt !== undefined;
   }
 
   /** Fail a read rather than show old or invented data as if it were live. */
@@ -159,6 +158,15 @@ export abstract class BaseAccessory {
 
   /** Leave the equipment to whoever is working on it. "Off" is always sent. */
   protected requireInService(): void {
+    if (this.ctx.fire) {
+      this.platform.log.warn(
+        `${this.ctx.name}: not turned on. This plugin can only turn fire features off, because nobody may be watching the flame.`,
+      );
+      this.publish();
+      const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
+      throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
+    }
+    if (this.leaving) this.refuse('Its tile is being removed.');
     if (!this.platform.latestTelemetry) {
       this.refuse('The plugin has not heard from the controller yet.');
     }
@@ -300,10 +308,7 @@ export abstract class BaseAccessory {
   ): Promise<void> {
     try {
       await target.set(value, send);
-      this.offTimer.keep();
     } catch (err: any) {
-      if (err instanceof RefusedError) this.offTimer.cancelStart();
-      else this.offTimer.keep();
       const level = this.offTimer.isRetrying ? 'debug' : 'error';
       this.platform.log[level](`${label} failed:`, err.message);
       this.publish();
