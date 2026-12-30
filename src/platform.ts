@@ -50,6 +50,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly api: OmniLogicApi;
   public readonly config: OmniLogicPlatformConfig;
   public readonly log: Logger;
+  /** Also speaks when the owner has hidden the plugin's logs. */
+  private readonly realLog: Logger;
   public latestTelemetry: TelemetrySnapshot | null = null;
   public topology: BackyardTopology | null = null;
 
@@ -75,16 +77,18 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private otherSite: { id: number; count: number; since: number } | null = null;
 
   constructor(
-    private readonly realLog: Logger,
+    homebridgeLog: Logger,
     config: OmniLogicPlatformConfig,
     public readonly hbApi: API,
   ) {
     this.Service = hbApi.hap.Service;
     this.Characteristic = hbApi.hap.Characteristic;
     this.config = config;
-    this.log = makeLogger(realLog, !!config?.disableLogs);
-    this.hiddenIds = new Set(config?.hideEquipmentIds ?? []);
-    this.notFireIds = new Set(config?.notFireEquipmentIds ?? []);
+    this.realLog = makeLogger(homebridgeLog, () => this.shuttingDown);
+    this.log = makeLogger(this.realLog, () => !!config?.disableLogs);
+    // A single ID instead of a list must not stop Homebridge.
+    this.hiddenIds = new Set([config?.hideEquipmentIds ?? []].flat());
+    this.notFireIds = new Set([config?.notFireEquipmentIds ?? []].flat());
     this.pollSeconds = this.readPollSeconds();
     this.account = createHash('sha256')
       .update(String(config?.username ?? '').trim().toLowerCase())
@@ -92,7 +96,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       .slice(0, 16);
 
     if (!config?.username || !config?.password) {
-      realLog.error(
+      this.realLog.error(
         'OmniLogic: enter your OmniLogic email and password in the plugin settings, then restart Homebridge. Nothing works until then.',
       );
       this.api = new OmniLogicApi('', '', this.log);
@@ -114,6 +118,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
     hbApi.on('shutdown', () => {
       this.shuttingDown = true;
+      this.api.stop();
       if (this.pollTimer) clearInterval(this.pollTimer);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       if (this.retryTimer) clearTimeout(this.retryTimer);
@@ -319,6 +324,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     } catch {
       // Already logged. Tiles show No Response until a poll succeeds.
     }
+    if (this.shuttingDown) return;
 
     const all = this.findEquipment(topology);
     const desired = all.filter((c) => c.wanted).map((c) => c.ctx);
@@ -602,7 +608,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     fire: boolean,
   ): Partial<AccessoryContext> {
     const limits = this.pumpLimits(pump, bow);
-    if (!this.config.pumpSliderEquipmentIds?.includes(pump.systemId)) return limits;
+    if (![this.config.pumpSliderEquipmentIds].flat().includes(pump.systemId)) return limits;
     const why = fire
       ? 'it may control a flame'
       : !pump.variableSpeed
@@ -856,14 +862,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 }
 
-function makeLogger(realLog: Logger, disable: boolean): Logger {
-  if (!disable) return realLog;
-  const noop = () => undefined;
-  return {
-    info: noop,
-    warn: noop,
-    error: noop,
-    debug: noop,
-    log: noop,
-  } as unknown as Logger;
+function makeLogger(target: Logger, isQuiet: () => boolean): Logger {
+  const levels = (['info', 'warn', 'error', 'debug'] as const).map((level) => [
+    level,
+    (message: string, ...rest: unknown[]) => {
+      if (!isQuiet()) target[level](message, ...rest);
+    },
+  ]);
+  return Object.fromEntries(levels) as Logger;
 }

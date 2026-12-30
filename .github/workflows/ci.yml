@@ -39,3 +39,8 @@ jobs:
       - run: npm run lint
       - run: npm run test
       - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Start the packed plugin in real Homebridge
+        env:
+          BOOT_HOMEBRIDGE: ${{ matrix.homebridge }}
+        run: npm run test:boot

@@ -33,11 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **"Heating" appears only while the heater runs,** if your controller reports
   that. Before, it appeared whenever the heater was switched on. (#52)
 - The chlorinator's log says so when the controller doesn't confirm a change. (#53)
+- Every change is now tested by starting the finished plugin in real Homebridge 1
+  and 2. [See how it does on Homebridge's checks](https://github.com/kzaky/OmniLogic/blob/main/docs/checks.md). (#45)
 
 ### Fixed
 
 - A scene that turns a light on no longer turns it off again when it also
   includes the switch of a show that is playing. (#19)
+- **A wrong setting no longer stops Homebridge.** This happened when an
+  equipment ID setting held a single number instead of a list. (#45)
+- When Homebridge stops, the plugin stops too. It could still send a few
+  requests if an answer from Hayward was on its way. (#45)
 
 ## [1.2.0-beta.2] - 2026-12-30
 
