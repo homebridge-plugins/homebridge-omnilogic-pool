@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.3] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment. If you have beta 2, please update: its service mode check
+doesn't work.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
 ### Added
 
 - **Pick a light's color on the color wheel, or ask Siri for it.** These lights
