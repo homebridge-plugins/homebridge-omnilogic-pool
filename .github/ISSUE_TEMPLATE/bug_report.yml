@@ -8,8 +8,8 @@ body:
         Before filing, please:
         1. Enable `"debug": true` in the platform config and reload Homebridge.
         2. Reproduce the issue.
-        3. Copy the relevant log lines below. Passwords and session tokens are
-           redacted automatically — your logs are safe to share.
+        3. Copy the relevant log lines below. The plugin hides private details,
+           but older versions hid less, so please read them before you post.
   - type: input
     id: plugin-version
     attributes:

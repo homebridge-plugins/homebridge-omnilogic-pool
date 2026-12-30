@@ -42,7 +42,7 @@ export class TokenStore {
       raw = await fs.readFile(this.filePath, 'utf8');
     } catch (err: any) {
       if (err?.code !== 'ENOENT') {
-        this.log.debug(`TokenStore: read failed (${err?.code ?? err?.message}).`);
+        this.log.debug(`TokenStore: read failed (${err?.code ?? 'unknown'}).`);
       }
       return null;
     }
@@ -86,7 +86,7 @@ export class TokenStore {
         // Windows or noatime FS — best effort.
       }
     } catch (err: any) {
-      this.log.warn(`TokenStore: failed to persist token (${err?.message}).`);
+      this.log.warn(`TokenStore: failed to persist token (${err?.code ?? 'unknown'}).`);
       // Clean up tmp file if it was created.
       try {
         await fs.unlink(tmp);

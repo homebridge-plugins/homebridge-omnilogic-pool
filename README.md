@@ -1,17 +1,18 @@
 # homebridge-omnilogic-pool
 
-[![verified-by-homebridge](https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59&style=for-the-badge&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=for-the-badge&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=for-the-badge&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/npm/l/homebridge-omnilogic-pool?style=for-the-badge)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/sponsor-%E2%9D%A4-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=%23FFFFFF)](https://github.com/sponsors/kzaky)
 
-A modern [Homebridge](https://homebridge.io) plugin for the
-**Hayward OmniLogic** pool/spa controller.
+Put your **Hayward OmniLogic** pool and spa in Apple Home, using the email and
+password from the OmniLogic app. There is no controller IP address to find.
 
-Supports Node 20 / 22 / 24 and Homebridge 1.8+ / 2.0. Replaces the
-unmaintained `homebridge-omnilogic` plugin which only ran on legacy
-Node versions.
+It works through Hayward's cloud, so it needs the internet and stops when
+Hayward's service is down. If you need control without the internet, choose a
+plugin that talks to the controller on your own network.
+
+Needs Homebridge 1.8+ or 2.0 and Node 20, 22 or 24.
 
 > **Status:** unofficial, community-built, not endorsed by Hayward.
 
@@ -21,13 +22,14 @@ Most setup problems fall into one of these:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
-| `login failed (Status=…)` | Wrong credentials, or account doesn't have access to the site | Verify in the OmniLogic mobile app, then update `username`/`password` |
-| Plugin loads but no accessories appear | MSP config response was empty | Enable `"debug": true`, restart, attach the redacted `GetMspConfigFile` log section to a GitHub issue |
-| HomeKit shows the wrong on/off state | Telemetry attribute names differ for your firmware | Open an issue with the redacted `GetTelemetryData` response |
-| Heater set rejected (`Status=…`) | Equipment is busy or unavailable on the controller | Wait for the controller to settle and retry |
+| `Hayward rejected the login` | Wrong email or password | Sign in to the OmniLogic app to check them, then update the plugin settings |
+| `has no pool controller` | This login has no pool on it | Use the login that shows your pool in the OmniLogic app |
+| Plugin loads but no accessories appear | MSP config response was empty | Enable `"debug": true`, restart, open a GitHub issue with the `GetMspConfigFile` log section |
+| HomeKit shows the wrong on/off state | Telemetry attribute names differ for your firmware | Open an issue with the `GetTelemetryData` log section |
+| `The controller refused the command` | Equipment is busy or unavailable on the controller | Wait for the controller to settle and retry |
 
-Always run with `"debug": true` when filing a bug. Passwords and
-session tokens are **redacted automatically** before logs are emitted.
+A debug log helps when you report a problem. It hides names, addresses, IDs
+and any value the plugin doesn't recognize, but read it before you post it.
 
 ## Install
 
@@ -65,6 +67,8 @@ equipment automatically and exposes them as HomeKit accessories.
 | `password` | — | OmniLogic account password (required) |
 | `pollIntervalSeconds` | `30` | Telemetry poll cadence. Min `15`. Values below `30` may trigger Hayward rate limiting. |
 | `temperatureUnits` | `F` | `F` or `C` — affects what HomeKit displays for heater setpoints. |
+| `maxPoolTemperature` | controller's limit | Highest temperature Apple Home can set for the pool, in your `temperatureUnits`. |
+| `maxSpaTemperature` | controller's limit | The same for the spa. |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none`. |
 | `lightShows` | `[]` | Light colors and shows to add as switches, such as `["Deep Blue Sea", "Mardi Gras"]`. The ones your light has are logged at startup. |
 | `exposeHeaters` | `true` | Expose heaters as Thermostats. |
@@ -72,9 +76,11 @@ equipment automatically and exposes them as HomeKit accessories.
 | `exposePumps` | `true` | Expose filter and auxiliary pumps. |
 | `exposeChlorinator` | `true` | Expose the chlorinator as a Switch. |
 | `exposeRelays` | `true` | Expose relays (water features, etc.) as Switches. |
-| `hideEquipmentIds` | `[]` | OmniLogic system IDs to hide from HomeKit. The IDs are logged at startup. A body of water's `BoW id` hides its water temperature sensor. |
-| `debug` | `false` | Verbose SOAP request/response logging (auto-redacted). |
-| `disableLogs` | `false` | Suppress every log line emitted by this plugin. |
+| `showFireFeatures` | `false` | Add fire pits and similar as tiles that only turn off. |
+| `notFireEquipmentIds` | `[]` | Equipment IDs that only sound like a fire feature. |
+| `hideEquipmentIds` | `[]` | Equipment IDs to hide. They are logged at startup. The ID of a pool or spa hides its water temperature sensor. |
+| `debug` | `false` | Log an outline of each request and response. |
+| `disableLogs` | `false` | Hide this plugin's log lines, except sign-in and settings problems. |
 
 ## Supported equipment
 
@@ -84,9 +90,19 @@ equipment automatically and exposes them as HomeKit accessories.
 | Filter pump | Switch | On/off |
 | Auxiliary pump | Switch | On/off |
 | Relay | Switch | On/off |
-| Chlorinator | Switch | On/off (status only on some firmwares) |
+| Chlorinator | Switch | On/off (commands not confirmed on a real chlorinator) |
 | ColorLogic light | Lightbulb, plus a Switch per chosen show | On/off (the controller resumes its last show), color and show selection, brightness on V2 lights |
 | Body of water (water temp) | Temperature Sensor | Read-only |
+
+## Heat, pumps and fire
+
+- **Heaters** stay within the limits set on your controller, and never go
+  above 104°F. You can set lower limits for the pool and the spa.
+- **Pumps** stay within the speed limits set on your controller.
+- **Fire features can't be turned on** from Apple Home or Siri, because nobody
+  may be watching. They are left out unless you turn on *Show Fire Features*.
+  Schedules and themes on your OmniLogic controller can still light them.
+- Apple Home is not an emergency stop. Use the controls at the equipment.
 
 ## One clear pool temperature in Apple Home
 
@@ -121,9 +137,8 @@ transparently when it expires or is rejected mid-session.
   `config.json`. That's a Homebridge constraint, not a plugin one —
   protect the file the same way you would for any other Homebridge
   plugin.
-- `"debug": true` is **safe to use**: `Password`, `Token`, `UserID`,
-  and `UserId` fields are masked before any log line is emitted.
-  Verify before sharing if you've configured custom log sinks.
+- Debug logs hide every value the plugin doesn't recognize, plus your login,
+  session token and site ID. Read a log before you share it anyway.
 - All API traffic uses HTTPS to `haywardomnilogic.com` and
   `haywardcloud.net`. Certificate
   validation is enabled by default (axios default).
@@ -149,6 +164,9 @@ src/
   omnilogic-api.ts           # SOAP/XML client (login, MSP, telemetry, set commands)
   token-store.ts             # Disk-backed token cache (mode 0600, atomic writes)
   settings.ts                # Constants
+  errors.ts                  # Plain-language connection and sign-in problems
+  log-privacy.ts             # Decides what may appear in the log
+  safety.ts                  # Heater and pump limits, fire features
   light-shows.ts             # Which shows each light model has
   types.ts                   # Config + accessory context types
   accessories/

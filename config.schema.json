@@ -2,7 +2,7 @@
   "pluginAlias": "OmniLogicPool",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Hayward OmniLogic Pool plugin. Enter the same credentials you use in the OmniLogic mobile app.",
+  "headerDisplay": "Sign in with the email and password you use in the OmniLogic app. No controller IP address is needed. This is an unofficial plugin, not made or endorsed by Hayward.",
   "footerDisplay": "For help, file an issue at https://github.com/kzaky/OmniLogic/issues.",
   "schema": {
     "type": "object",
@@ -41,6 +41,16 @@
           { "title": "Celsius", "enum": ["C"] }
         ]
       },
+      "maxPoolTemperature": {
+        "title": "Highest Pool Temperature",
+        "type": "number",
+        "description": "Apple Home and Siri can't set the pool heater above this. Use the unit chosen above. Leave empty to use your controller's own limit."
+      },
+      "maxSpaTemperature": {
+        "title": "Highest Spa Temperature",
+        "type": "number",
+        "description": "Apple Home and Siri can't set the spa heater above this. Use the unit chosen above. Leave empty to use your controller's own limit."
+      },
       "waterTemperatureSensors": {
         "title": "Water Temperature Sensors",
         "type": "string",
@@ -55,12 +65,25 @@
       "exposeChlorinator": {
         "title": "Expose Chlorinator as Switch",
         "type": "boolean",
-        "default": true
+        "default": true,
+        "description": "On and off only. The off and on commands haven't been confirmed on a real chlorinator yet, so check the OmniLogic app after using it."
       },
       "exposeRelays": {
         "title": "Expose Relays as Switches",
         "type": "boolean",
         "default": true
+      },
+      "showFireFeatures": {
+        "title": "Show Fire Features",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds fire pits and similar equipment as tiles that can be turned off but never on. Your OmniLogic schedules and themes can still light them."
+      },
+      "notFireEquipmentIds": {
+        "title": "Not a Fire Feature",
+        "type": "array",
+        "items": { "type": "integer" },
+        "description": "Equipment IDs of items that only sound like a fire feature, such as \"Fire Truck Slide\". Equipment your controller lists as a fire pit always stays off-only."
       },
       "exposePumps": {
         "title": "Expose Pumps",
@@ -145,19 +168,19 @@
         "title": "Hide Equipment IDs",
         "type": "array",
         "items": { "type": "integer" },
-        "description": "Hide single items from HomeKit by their OmniLogic ID. The IDs are listed in the Homebridge log each time the plugin starts."
+        "description": "Hide single items from Apple Home by their Equipment ID. The IDs are listed in the Homebridge log each time the plugin starts."
       },
       "debug": {
         "title": "Debug Logging",
         "type": "boolean",
         "default": false,
-        "description": "Logs everything sent to and received from OmniLogic. Turn this on before reporting a problem. Passwords, tokens and your user ID are masked automatically."
+        "description": "Logs an outline of what is sent to and received from OmniLogic. Names, addresses, IDs and any value the plugin doesn't recognize are hidden. Still read a log before you post it."
       },
       "disableLogs": {
         "title": "Disable All Plugin Logs",
         "type": "boolean",
         "default": false,
-        "description": "Suppress every log line emitted by this plugin. Use only if you've already validated the setup."
+        "description": "Hides this plugin's log lines, except problems with your sign-in or settings."
       }
     }
   }
