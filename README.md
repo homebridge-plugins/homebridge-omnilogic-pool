@@ -50,11 +50,17 @@ Your equipment is found and added for you.
 | Heater | Thermostat | Turn on and off, set the temperature |
 | Pump | Switch | Turn on at its usual speed, and off |
 | Variable-speed pump, if you choose | Fan with a slider | Also set the speed |
-| ColorLogic light | Light | On and off, brightness on lights that support it, and a switch for each color or show you pick |
+| ColorLogic light | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
 | Waterfall or other relay | Switch | On and off |
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
+
+**About light colors:** these lights have a fixed set of colors, so the plugin
+picks the closest one your light has, and the color wheel moves to it. "Hey Siri,
+set the pool light to blue" gives you Deep Blue Sea. The wheel never starts a
+moving show such as Mardi Gras; pick those under **Light Colors and Shows** to
+get a switch for each.
 
 ## Know before you rely on it
 

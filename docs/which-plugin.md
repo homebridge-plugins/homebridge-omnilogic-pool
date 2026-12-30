@@ -17,7 +17,7 @@ Neither depends on which controller you own.
 | **Homebridge** | 1.8 or 2 | 2 | 1.6 or 2 | 1.6 or 2 |
 | **Adding equipment** | Automatic | Choose from a list | Automatic | Automatic |
 | **Pump** | Switch or speed slider | Switch or speed slider | Speed slider | No |
-| **Lights** | Brightness, shows | Color, brightness, shows | Color, brightness, shows | No |
+| **Lights** | Color, brightness, shows | Color, brightness, shows | Color, brightness, shows | No |
 | **Heater** | Thermostat | Thermostat, off timer | No | No |
 | **Waterfalls and relays** | Yes | Yes | No | No |
 | **Themes** | No | Yes | No | Yes |

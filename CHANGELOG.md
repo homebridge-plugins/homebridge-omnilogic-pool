@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick a light's color on the color wheel, or ask Siri for it.** These lights
+  have a fixed set of colors, so you get the closest one your light has. It
+  never starts a moving show by accident. (#19)
+
+### Fixed
+
+- A scene that turns a light on no longer turns it off again when it also
+  includes the switch of a show that is playing. (#19)
+
 ## [1.2.0-beta.2] - 2026-12-30
 
 **A test version.** Tested on a simulated controller, not on real pool

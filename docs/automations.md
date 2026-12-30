@@ -20,7 +20,8 @@ Siri uses the tile's name. If two are alike, rename one in the Home app.
 
 1. In the Home app, tap **+**, then **Add Automation**.
 2. Choose **A Time of Day Occurs**, then **Sunset**.
-3. Pick the pool light, or one of its shows.
+3. Pick the pool light and a color, or one of its shows. If you pick both, the
+   show wins.
 4. Set **Turn Off** to after a few hours.
 
 ## Waterfall for an hour
