@@ -25,6 +25,8 @@ jobs:
     environment: npm-publish
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      # npm explains a refused trusted publisher only at this level.
+      NPM_CONFIG_LOGLEVEL: verbose
     steps:
       - name: Require a tag for a real release
         if: github.event_name == 'workflow_dispatch' && inputs.dry-run == false && inputs.tag == ''
