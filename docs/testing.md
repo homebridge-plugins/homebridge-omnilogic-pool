@@ -52,17 +52,36 @@ You can check most of the
 season, if the controller has power.
 
 **First turn off your off timers and all automations that control the pool.**
-Then steps 1 to 3 only read. Don't tap anything.
+Then steps 1 to 4 only read. Don't tap anything.
 
 1. Enter the controller's address in the settings and press **Check**. Does it say
-   that this is your pool's controller?
-2. Save and restart. The log should say that the controller also answers, with
+   that this is your pool's controller? Are all your themes listed?
+2. For each theme, does the page say the right thing about whether it can be
+   turned on? If it says it can't read one, please tell us what is in it. Don't
+   tick any yet.
+3. Save and restart. The log should say that the controller also answers, with
    its firmware.
-3. Block the internet for the computer running Homebridge, but keep your home
+4. Block the internet for the computer running Homebridge, but keep your home
    network on. Do the tiles still match the controller's own screen after a few
    minutes? Restart Homebridge once. Are they still right? Then unblock it. The
    log should say that the plugin uses Hayward again.
 
 **Don't send any command to a closed pool,** not even "on" for a moment. A pump or
-heater without water can be damaged. Commands have to wait until the pool
-is open, and someone is standing next to it.
+heater without water can be damaged. Commands and themes have to wait until
+the pool is open, and someone is standing next to it.
+
+## Themes, once the pool is open
+
+Nobody has tried this on a real controller yet. A theme can start pumps and
+heaters, so stand next to the equipment, with water flowing and nobody in it.
+
+1. Make a small theme at the controller with **one light** in it, and nothing else.
+   Press **Check**, tick it, save and restart.
+2. Turn it on in Apple Home. Did the light come on? Does the switch stay on for
+   a minute?
+3. Turn it off. Did the light go off?
+4. Turn it on, and off again right away. Is the light off within two minutes?
+
+Tell us what happened in an
+[equipment report](https://github.com/kzaky/OmniLogic/issues/new?template=equipment_report.yml),
+also if all of it worked. Only then try a theme with a pump or a heater.

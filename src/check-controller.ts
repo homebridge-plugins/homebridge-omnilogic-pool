@@ -2,7 +2,7 @@ import { HaywardError } from './errors';
 import { ADDRESS_HINT, isAddress, readAddress } from './pool-api';
 import { accountMark } from './site';
 import { CONTROLLER, deadlineIn } from './settings';
-import { AccessoryContext } from './types';
+import { AccessoryContext, OmniLogicPlatformConfig } from './types';
 
 // Behind the Check button on the settings page. It only ever reads.
 
@@ -10,8 +10,12 @@ export interface CheckRequest {
   username?: unknown;
   address?: unknown;
   tiles?: AccessoryContext[];
+  /** The settings that decide what a theme may do. */
+  config?: Partial<OmniLogicPlatformConfig>;
 }
-export type CheckReply = { ok: true } | { ok: false; message: string };
+export type CheckReply =
+  | { ok: true; themes: { id: number; name: string; offOnly: string | null }[] }
+  | { ok: false; message: string };
 
 const CHECK_MS = 20_000;
 
@@ -26,6 +30,7 @@ export async function checkController(request: CheckRequest): Promise<CheckReply
     const { LocalLink } = await import('./local/protocol');
     const { LocalController } = await import('./local/controller');
     const { mostCommonSite, partsOfTiles } = await import('./local/identity');
+    const { ThemeBook } = await import('./local/themes');
     // The same tiles the plugin itself goes by: never those of another account.
     const account = accountMark(typeof request.username === 'string' ? request.username : '');
     const all = (Array.isArray(request.tiles) ? request.tiles : [])
@@ -35,8 +40,15 @@ export async function checkController(request: CheckRequest): Promise<CheckReply
     const open = new LocalLink(address, CONTROLLER.port);
     link = open;
     const controller = new LocalController(open, () => partsOfTiles(tiles));
-    await controller.check(deadlineIn(CHECK_MS));
-    return { ok: true };
+    const snap = await controller.check(deadlineIn(CHECK_MS));
+    const config = request.config ?? {};
+    const book = new ThemeBook({ ...config, notFireIds: new Set([config.notFireEquipmentIds ?? []].flat().map(Number)) });
+    const facts = { topology: controller.topology(0), snap, known: partsOfTiles(tiles), tiles };
+    return {
+      ok: true,
+      themes: (book.read(controller.description) ?? [])
+        .map((theme) => ({ id: theme.id, name: theme.name, offOnly: book.whyNot(theme, facts) })),
+    };
   } catch (err) {
     // Other errors can hold the address.
     return {

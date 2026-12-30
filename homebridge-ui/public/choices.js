@@ -89,6 +89,46 @@
     lightShows: (on ? withItem : without)(config.lightShows, name),
   });
 
+  /**
+   * The name is saved too: the controller can give an old ID to a new theme, and
+   * the owner has to choose that one again.
+   */
+  const setTheme = (config, theme, on) => ({
+    themes: [
+      ...list(config.themes).filter((t) => t?.id !== theme.id),
+      ...(on ? [{ id: theme.id, ...(theme.realName && { name: theme.realName }) }] : []),
+    ],
+  });
+  /** Themes the controller listed, and ones chosen before that it didn't. */
+  function themeRows(config, listed, tiles) {
+    const inHome = tiles.filter((t) => t?.kind === 'theme');
+    const chosen = list(config.themes).filter((t) => t?.id);
+    const ids = new Set([...listed.map((t) => t.id), ...chosen.map((t) => t.id), ...inHome.map((t) => t.equipmentId)]);
+    return [...ids].map((id) => {
+      const now = listed.find((t) => t.id === id);
+      const tile = inHome.find((t) => t.equipmentId === id);
+      const choice = chosen.find((t) => t.id === id);
+      const before = choice && (choice.name ?? tile?.equipmentName);
+      const realName = now?.name ?? before ?? tile?.equipmentName;
+      const was = before && before !== realName ? before : undefined;
+      return {
+        id, realName, was,
+        name: realName ?? `Theme ID ${id}`,
+        offOnly: now?.offOnly ?? null,
+        on: !!choice && !was,
+        isLeaving: !!tile && !choice,
+      };
+    });
+  }
+
+  /** Only what decides whether a theme may be turned on. */
+  const themeRules = (config) => ({
+    maxPoolTemperature: config.maxPoolTemperature,
+    maxSpaTemperature: config.maxSpaTemperature,
+    temperatureUnits: config.temperatureUnits,
+    notFireEquipmentIds: list(config.notFireEquipmentIds),
+  });
+
   const NOT_IN_FORM = ['disableLogs', 'spilloverIds'];
   /** The form leaves out emptied fields, so name those too. */
   const fromForm = (schema, values) => ({
@@ -109,6 +149,6 @@
 
   globalThis.choices = {
     canChoose, canSlide, fromForm, hasShow, hasSlider, isFire, isShown, newSetup,
-    removed, setShow, setShown, setSlider, showLists, unavailableShows,
+    removed, setShow, setShown, setSlider, setTheme, showLists, themeRows, themeRules, unavailableShows,
   };
 }

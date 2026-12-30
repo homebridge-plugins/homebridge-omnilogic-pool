@@ -217,3 +217,34 @@ describe('the controller address on the settings page', () => {
     assert.match(script, /const ready = !form && config\(\)\.username && config\(\)\.password;/);
   });
 });
+
+describe('themes on the settings page (#65)', () => {
+  const listed = [{ id: 40, name: 'Party', offOnly: null }];
+
+  it('ticks themes, and keeps showing chosen ones that are not listed', () => {
+    assert.deepEqual(choices.themeRows({}, [], []), []);
+    const tiles = [
+      { kind: 'theme', equipmentId: 42, name: 'Old', equipmentName: 'Old' },
+      { kind: 'theme', equipmentId: 44, name: 'Gone', equipmentName: 'Gone' }, { kind: 'light', equipmentId: 4 },
+    ];
+    assert.deepEqual(
+      choices.themeRows({ themes: [{ id: 42 }, { id: 43 }] }, listed, tiles).map((r: any) => [r.id, r.name, r.on, r.isLeaving]),
+      [[40, 'Party', false, false], [42, 'Old', true, false], [43, 'Theme ID 43', true, false], [44, 'Gone', false, true]],
+    );
+    const old = { id: 42, name: 'Old' };
+    assert.deepEqual(choices.setTheme({ themes: [old] }, { id: 40, realName: 'Party' }, true), { themes: [old, { id: 40, name: 'Party' }] });
+    assert.deepEqual(choices.setTheme({ themes: [old] }, { id: 42 }, false), { themes: [] });
+  });
+
+  it('asks again when another theme has taken the place of the chosen one', () => {
+    const tiles = [{ kind: 'theme', equipmentId: 40, name: 'Party', equipmentName: 'Party' }];
+    const now = [{ id: 40, name: 'Hot Spa', offOnly: null }];
+    for (const choice of [{ id: 40, name: 'Party' }, { id: 40 }]) {
+      const [row] = choices.themeRows({ themes: [choice] }, now, tiles);
+      assert.deepEqual([row.name, row.was, row.on, row.isLeaving], ['Hot Spa', 'Party', false, false]);
+      const next = choices.setTheme({ themes: [choice] }, row, true);
+      assert.deepEqual(next, { themes: [{ id: 40, name: 'Hot Spa' }] });
+      assert.equal(choices.themeRows(next, now, tiles)[0].on, true);
+    }
+  });
+});

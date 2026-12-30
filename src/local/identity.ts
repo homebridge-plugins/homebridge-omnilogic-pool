@@ -15,7 +15,7 @@ export interface KnownPart {
 }
 
 /** Tiles for what the controller doesn't list as equipment. */
-const NOT_EQUIPMENT = new Set<AccessoryContext['kind']>(['spaReady', 'poolAlert', 'spillover']);
+const NOT_EQUIPMENT = new Set<AccessoryContext['kind']>(['spaReady', 'poolAlert', 'spillover', 'theme']);
 
 export function partsOf(topology: BackyardTopology): KnownPart[] {
   const yard: KnownPart[] = topology.yard.map((e) => ({

@@ -19,8 +19,8 @@
   <section id="found" aria-labelledby="count" hidden></section>
 
   <details id="home">
-    <summary>If the internet goes down (optional)</summary>
-    <p>You can leave this empty. With your controller’s address, the plugin can use your home network when Hayward can’t be reached.</p>
+    <summary>If the internet goes down, and themes (optional)</summary>
+    <p>You can leave this empty. With your controller’s address, the plugin can use your home network when Hayward can’t be reached. Themes need it too.</p>
     <label for="address" class="form-label">Controller address</label>
     <div class="row-of-two">
       <input id="address" class="form-control" type="text" placeholder="192.168.1.50" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="address-help">
@@ -28,6 +28,7 @@
     </div>
     <div id="address-help" class="hint">Your router lists it. Give the controller a fixed address there. Not confirmed on a real controller yet.</div>
     <div id="check-message" role="status"></div>
+    <div id="themes"></div>
   </details>
   <div id="removed" role="alert"></div>
 

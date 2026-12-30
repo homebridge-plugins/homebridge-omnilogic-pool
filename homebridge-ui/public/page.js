@@ -13,6 +13,8 @@
   let search = 0;
   let form = null;
   let checks = 0;
+  let themes = [];
+  let tiles = [];
 
   const config = () => blocks[0] ?? c.newSetup();
 
@@ -35,18 +37,19 @@
     return node;
   }
 
-  function tick(label, checked, onChange) {
+  function tick(label, checked, onChange, list = 'found') {
     const box = el('input', { type: 'checkbox', checked });
     box.addEventListener('change', () => {
       onChange(box.checked);
-      const at = boxes().indexOf(box);
-      renderFound();
+      const at = boxes(list).indexOf(box);
+      if (list === 'found') renderFound();
+      else renderThemes();
       // The last box of a list can be gone now.
-      (boxes()[at] ?? $('edit')).focus();
+      (boxes(list)[at] ?? $(list === 'found' ? 'edit' : 'check')).focus();
     });
     return el('label', { className: 'tick' }, box, el('span', { textContent: label }));
   }
-  const boxes = () => [...$('found').querySelectorAll('input')];
+  const boxes = (list) => [...$(list).querySelectorAll('input')];
 
   function itemRow(item) {
     const isFire = c.isFire(config(), item);
@@ -147,7 +150,8 @@
 
   /** Outside the list, so it stays in view until Save and is read out once. */
   function warnRemoved() {
-    const names = c.removed(config(), found?.items ?? []).map((i) => i.name);
+    const goneThemes = c.themeRows(config(), themes, tiles).filter((t) => t.isLeaving);
+    const names = [...c.removed(config(), found?.items ?? []), ...goneThemes].map((i) => i.name);
     const text = names.length
       ? `Will be removed from Apple Home when you save and restart: ${names.join(', ')}. Rooms, scenes and automations that use ${names.length === 1 ? 'it' : 'them'} will be lost.`
       : '';
@@ -208,13 +212,42 @@
     renderFound();
   }
 
-  const checkedWith = () => JSON.stringify([config().username, config().controllerAddress]);
+  function renderThemes() {
+    warnRemoved();
+    const rows = c.themeRows(config(), themes, tiles);
+    const needsAddress = !config().controllerAddress && rows.some((t) => t.on || t.was);
+    $('themes').replaceChildren(...(rows.length ? [
+      el('h3', { textContent: 'Themes' }),
+      ...(needsAddress ? [el('p', { className: 'notice', textContent: 'Your themes need the controller address. Without it, their tiles stay in Apple Home but show No Response.' })] : []),
+      el('p', { className: 'hint', textContent: 'Not yet tried on a real controller. Each theme you tick becomes a switch. A theme does everything you put in it, so it can start pumps and heaters, and also from an automation when nobody is there. Turning it off should turn off everything in it.' }),
+      el('ul', {}, ...rows.map(themeRow)),
+    ] : []));
+  }
+
+  function themeRow(theme) {
+    const row = el('li', {}, tick(theme.name, theme.on, (want) => change(c.setTheme(config(), theme, want)), 'themes'));
+    if (theme.was) {
+      row.append(el('div', { className: 'notice', textContent: `This was “${theme.was}” when you chose it. Tick it if you want this theme instead. Until then, Apple Home can’t turn it on.` }));
+    }
+    if (theme.offOnly) {
+      row.append(el('div', { className: 'hint more', textContent: `Apple Home can turn it off, not on. ${theme.offOnly}` }));
+    }
+    if (theme.isLeaving) {
+      row.append(el('div', { className: 'notice', textContent: 'Will be removed from Apple Home.' }));
+    }
+    return row;
+  }
+
+  const checkedWith = () =>
+    JSON.stringify([config().username, config().controllerAddress, c.themeRules(config())]);
 
   /** What Check said depends on the address and the login. */
   function forgetCheck() {
     checks += 1;
     $('check').disabled = false;
     $('check-message').textContent = '';
+    themes = [];
+    renderThemes();
   }
 
   async function check() {
@@ -225,15 +258,21 @@
     $('check').disabled = true;
     $('check-message').textContent = 'Checking. This can take half a minute.';
     const { username, controllerAddress: address } = config();
-    const reply = await currentTiles()
-      .then((tiles) => inTime(homebridge.request('/check', { username, address, tiles }), FIND_TIMEOUT_MS))
+    tiles = await currentTiles();
+    const reply = await inTime(
+      homebridge.request('/check', { username, address, tiles, config: c.themeRules(config()) }), FIND_TIMEOUT_MS,
+    )
       .catch(() => ({ ok: false, message: 'The address could not be checked here. Restart Homebridge and open this page again. Your pool still works through Hayward.' }));
     // Something was changed meanwhile.
     if (mine !== checks) return;
     $('check').disabled = false;
     // A button loses it while it is disabled.
     if (hadFocus && [document.body, $('check')].includes(document.activeElement)) $('check').focus();
-    $('check-message').textContent = reply.ok ? 'This is your pool’s controller.' : reply.message;
+    $('check-message').textContent = reply.ok
+      ? `This is your pool’s controller.${reply.themes.length ? '' : ' It lists no themes.'}`
+      : reply.message;
+    if (reply.ok) themes = reply.themes;
+    renderThemes();
   }
 
   async function showReport() {
@@ -341,6 +380,10 @@
     $('copy').addEventListener('click', () => void copyReport());
     $('all').addEventListener('click', () => void openFull());
     render();
+    if (!config().themes) return;
+    $('home').open = !!config().themes.length;
+    tiles = await currentTiles();
+    renderThemes();
   }
 
   homebridge.addEventListener('ready', () => void start());

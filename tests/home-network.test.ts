@@ -10,7 +10,7 @@ import { readAddress, isAddress } from '../src/pool-api';
 import { disagree } from '../src/status';
 import { MSP } from './fake-cloud';
 import { BIG_POOL } from './big-pool';
-import { FakeController } from './fake-controller';
+import { FakeController, step, themeXml } from './fake-controller';
 import {
   clearLogs, cloud, discover, forgetSession, hb, idle, launch, logged, logs, names,
   platform, poll, read, restart, use, write,
@@ -1487,7 +1487,15 @@ describe('the Check button', () => {
     for (const [address, message] of [
       ['', /leave it empty/], [null, /leave it empty/], ['http://x', /not an IP address/], ['8.8.8.8', /home network/],
     ] as const) assert.match((await check({ address, tiles: tiles() })).message, message);
-    assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles() }), { ok: true });
+    assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles() }), { ok: true, themes: [] });
+    pool.themes = themeXml(40, 'Party', step('SetUIEquipmentCmd', { EquipmentID: 5, IsOn: 1 })) + themeXml(41, 'Odd', '');
+    assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles(), config: { notFireEquipmentIds: [5] } }), {
+      ok: true,
+      themes: [
+        { id: 40, name: 'Party', offOnly: null },
+        { id: 41, name: 'Odd', offOnly: 'The plugin can\'t read everything this theme does, so it can\'t rule out a fire feature.' },
+      ],
+    });
     assert.match((await check({ address: '127.0.0.1', tiles: [] })).message, /from Hayward once/);
     // Another account's tiles say nothing about this one.
     assert.match((await check({ address: '127.0.0.1', tiles: tiles(), username: 'x@y.z' })).message, /from Hayward once/);

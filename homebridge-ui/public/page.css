@@ -10,16 +10,16 @@ body { padding: 4px 8px; border: 0 !important; }
   overflow-wrap: anywhere;
 }
 .notice { margin: 0.25rem 0 0.5rem 1.75rem; }
-#found ul { list-style: none; margin: 0; padding: 0; }
+#found ul, #themes ul { list-style: none; margin: 0; padding: 0; }
 #found .short { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0 1rem; }
 #found p { margin: 0.5rem 0; }
-#found li { padding: 0.25rem 0; overflow-wrap: anywhere; }
+#found li, #themes li { padding: 0.25rem 0; overflow-wrap: anywhere; }
 #home, #help { margin-top: 1rem; overflow-wrap: anywhere; }
 #home > summary, #help > summary { padding: 0.4rem 0; cursor: pointer; }
 .row-of-two { display: flex; gap: 0.5rem; }
-#found .tick { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.2rem 0; }
-#found .tick input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; }
-#found .more { margin-left: 1.75rem; }
+#found .tick, #themes .tick { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0; padding: 0.2rem 0; }
+#found .tick input, #themes .tick input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; }
+#found .more, #themes .more { margin-left: 1.75rem; }
 #found .shows { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: 0 1rem; }
 #found summary { padding: 0.4rem 0; cursor: pointer; }
 #all { margin-top: 0.75rem; }

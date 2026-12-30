@@ -83,6 +83,8 @@ if (process.env.BOOT_CONTROLLER) {
   // The address in the settings then leads to this one.
   const { CONTROLLER } = createRequire(process.env.BOOT_PLUGIN!)('./dist/settings');
   const controller = new FakeController(new FakeCloud());
+  controller.themes = '<Group><System-Id>40</System-Id><Name>Party</Name><Request><Name>SetUIEquipmentCmd</Name><Parameters><Parameter name="EquipmentID" dataType="int">5</Parameter><Parameter name="IsOn" dataType="int">1</Parameter></Parameters></Request></Group>';
+  controller.themeStates = { 40: 0 };
   void controller.open().then(() => (CONTROLLER.port = controller.port));
   setInterval(() => controller.violations.splice(0).forEach((v) => say(`WRONG PACKET ${v}`)), 200).unref();
 }
