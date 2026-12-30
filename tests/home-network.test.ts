@@ -305,6 +305,92 @@ describe('when Hayward can\'t be reached (#64)', () => {
     assert.equal(route(), 'cloud');
   });
 
+  describe('while Hayward asks for a long break', () => {
+    const goOnBreak = () => {
+      const handle = cloud.handle.bind(cloud);
+      let asked = 0;
+      cloud.retryAfter = '1800';
+      cloud.handle = () => {
+        asked += 1;
+        return { status: 503, data: '' };
+      };
+      return { asked: () => asked, end: () => ((cloud.handle = handle), (cloud.retryAfter = null)) };
+    };
+
+    it('starts at home after a restart', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      const hayward = goOnBreak();
+      hb.signalShutdown();
+      restart(HOME);
+      await launch();
+      await pass(MIN);
+      assert.equal(route(), 'home');
+      assert.equal(await read('Waterfall', 'Switch', 'On'), false);
+      await pass(20 * MIN);
+      assert.equal(hayward.asked(), 1);
+    });
+
+    it('finds the controller once it answers, though it was away when the break began', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      pool.down = true;
+      const hayward = goOnBreak();
+      await pass(2 * MIN);
+      assert.equal(route(), 'cloud');
+      pool.down = false;
+      await pass(MIN);
+      assert.equal(route(), 'home');
+      assert.equal(hayward.asked(), 1);
+    });
+
+    it('comes back home when the controller was away for a while', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      const hayward = goOnBreak();
+      await pass(MIN);
+      assert.equal(route(), 'home');
+      pool.down = true;
+      await pass(8 * MIN);
+      pool.down = false;
+      await pass(MIN);
+      assert.equal(route(), 'home');
+      assert.equal(hayward.asked(), 1);
+    });
+
+    it('does not start one because of a single command', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      const hayward = goOnBreak();
+      const tapping = write('Waterfall', 'Switch', 'On', true).catch(() => 'failed');
+      await idle(20);
+      hayward.end();
+      assert.equal(await finish(tapping), 'failed');
+      await pass(3 * MIN);
+      assert.equal(route(), 'cloud');
+    });
+
+    it('ends it early when Hayward takes a command after all', async () => {
+      use(HOME);
+      await launch();
+      await pass(2000);
+      const hayward = goOnBreak();
+      await pass(MIN);
+      assert.equal(route(), 'home');
+      hayward.end();
+      // An "off" also goes to Hayward when the controller doesn't take it.
+      pool.down = true;
+      await finish(write('Waterfall', 'Switch', 'On', false));
+      pool.down = false;
+      await pass(6 * MIN);
+      assert.equal(route(), 'cloud');
+    });
+  });
+
   it('stays with Hayward after a rejected password, a refusal, or a busy signal', async () => {
     for (const setup of [
       () => { cloud.loginStatus = 401; },
@@ -1174,6 +1260,59 @@ describe('an "off" is only sure once the controller shows it (#64)', () => {
     await pass(3 * MIN);
     assert.equal(cloud.state.relay, 0);
     assert.equal(pool.sent.length, length + 1);
+  });
+
+  it('is looked at when the first of two hangs and the second gets lost', async () => {
+    use(HOME);
+    await launch();
+    await pass(2000);
+    cloud.state.relay = 1;
+    let sent = 0;
+    const http = (platform.network!.cloud as any).data.defaults;
+    const { adapter } = http;
+    http.adapter = async (config: any) => {
+      if (!config.data.includes('SetUIEquipmentCmd')) return adapter(config);
+      if (!sent++) await new Promise((resolve) => setTimeout(resolve, 60_000));
+      return { status: 200, data: '<Response><Parameters><Parameter name="Status">0</Parameter></Parameters></Response>', headers: {}, config };
+    };
+    const first = write('Waterfall', 'Switch', 'On', false).catch(() => undefined);
+    await pass(500, 100);
+    const second = write('Waterfall', 'Switch', 'On', false).catch(() => undefined);
+    await pass(12_000, 500);
+    await finish(Promise.all([first, second]));
+    await pass(MIN);
+    assert.equal(cloud.state.relay, 0);
+  });
+
+  it('ends as soon as the second "off" worked, so a schedule can turn it on again', async () => {
+    await startAndSwitch();
+    cloud.state.relay = 1;
+    pool.ignores = true;
+    await finish(write('Waterfall', 'Switch', 'On', false));
+    pool.ignores = false;
+    await pass(9000, 500);
+    assert.equal(cloud.state.relay, 0);
+    cloud.state.relay = 1;
+    await pass(3 * MIN);
+    assert.equal(cloud.state.relay, 1);
+    assert.deepEqual(offs(), [0, 0]);
+  });
+
+  it('keeps looking for a late "on" while the pump winds down', async () => {
+    await startAndSwitch();
+    cloud.state.filterSpeed = 50;
+    cloud.filterState = 3;
+    pool.receives = (p) => !/isOn/i.test(p.payload.toString());
+    await tap('Filter Pump', 'Switch', 'On', true);
+    pool.receives = () => true;
+    pool.ignores = true;
+    await finish(write('Filter Pump', 'Switch', 'On', false).catch(() => undefined));
+    await pass(8000);
+    pool.ignores = false;
+    cloud.filterState = null;
+    cloud.state.filterSpeed = 50;
+    await pass(MIN);
+    assert.equal(cloud.state.filterSpeed, 0);
   });
 
   it('is not ended by a new temperature for a heater that is off', async () => {

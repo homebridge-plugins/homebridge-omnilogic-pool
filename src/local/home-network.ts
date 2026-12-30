@@ -24,6 +24,8 @@ const OUTAGES = 2;
 const OUTAGE_GAP_MS = 4_000;
 /** Asked to stay away this long, there won't be a second failure to count soon. */
 const LONG_WAIT_MS = 60_000;
+/** During such a wait, the controller is tried again this often. */
+const BREAK_RETRY_MS = 30_000;
 const MAX_CHECK_GAP_MS = 10 * 60_000;
 /** Both can be a moment behind, so this long before saying that they differ. */
 const DIFFERENT_MS = 3 * 60_000;
@@ -36,6 +38,8 @@ const MAX_PROBE_GAP_MS = 5 * 60_000;
 const RELAPSE_MS = 15 * 60_000;
 /** When to look whether an "off" worked, each counted from the last. */
 const LOOK_AFTER_MS = [5_000, 15_000, 40_000, 60_000];
+/** After sending "off" again, to end the watch as soon as it worked. */
+const CONFIRM_MS = 2_000;
 /** An "on" without an answer can still arrive this much later. */
 const LATE_ON_MS = 2 * 60_000;
 
@@ -150,13 +154,20 @@ export class HomeNetwork implements PoolApi {
       void this.probe();
       return [this.site!];
     }
+    if (this.isOnBreak && this.site !== null) {
+      await this.readDuringBreak();
+      return [this.site];
+    }
     try {
       const sites = await this.cloud.getSites();
       this.cloudAnswered();
       return sites;
     } catch (err) {
-      if (!this.isDown(err) || this.site === null) throw err;
-      this.goHome('Hayward can\'t be reached');
+      const isDown = this.isDown(err);
+      if (this.site === null) throw err;
+      if (isDown) this.goHome('Hayward can\'t be reached');
+      else if (this.isOnBreak) await this.readDuringBreak();
+      else throw err;
       return [this.site];
     }
   }
@@ -177,7 +188,9 @@ export class HomeNetwork implements PoolApi {
       return topology;
     } catch (err) {
       this.isDown(err);
-      throw err;
+      if (!this.isOnBreak) throw err;
+      await this.readDuringBreak();
+      return this.controller.topology(mspSystemId);
     }
   }
 
@@ -187,6 +200,7 @@ export class HomeNetwork implements PoolApi {
       void this.probe();
       return this.readHome();
     }
+    if (this.isOnBreak) return this.readDuringBreak();
     try {
       const snap = await this.cloud.getTelemetry(mspSystemId);
       this.cloudAnswered();
@@ -194,7 +208,9 @@ export class HomeNetwork implements PoolApi {
       this.quietly(() => this.compareRoutes());
       return snap;
     } catch (err) {
-      if (!this.isDown(err)) throw err;
+      const isDown = this.isDown(err);
+      if (this.isOnBreak) return this.readDuringBreak();
+      if (!isDown) throw err;
       try {
         const snap = await this.controller.check(deadlineIn(HOME_READ_MS));
         this.goHome('Hayward can\'t be reached');
@@ -212,6 +228,33 @@ export class HomeNetwork implements PoolApi {
       throw new NotHereError('Alarms only come from Hayward, which can\'t be reached now.');
     }
     return this.cloud.getAlarmCount(mspSystemId);
+  }
+
+  /** Hayward is down and said for how long. */
+  private get isOnBreak(): boolean {
+    return Date.now() < this.stayAwayUntil;
+  }
+
+  /**
+   * The controller instead of Hayward, or a failure that is worth another try
+   * soon. Hayward's own wait must not keep the plugin from looking at home.
+   */
+  private async readDuringBreak(): Promise<TelemetrySnapshot> {
+    try {
+      const snap = await this.controller.check(deadlineIn(HOME_READ_MS));
+      this.isReady = this.wasReady = true;
+      this.goHome('Hayward is down and asked for a longer break');
+      this.tell();
+      return snap;
+    } catch (err: any) {
+      this.isReady = false;
+      const why = err instanceof HaywardError ? err.message : 'Something went wrong in the plugin.';
+      throw new HaywardError(
+        `Hayward is down and asked for a longer break, and the controller can't be used on your home network. ${why}`,
+        BREAK_RETRY_MS,
+        'not sent',
+      );
+    }
   }
 
   private async readHome(): Promise<TelemetrySnapshot> {
@@ -247,11 +290,12 @@ export class HomeNetwork implements PoolApi {
 
   private cloudAnswered(): void {
     this.outages = 0;
+    if (this.isOnBreak) this.stayAwayUntil = this.probeNotBefore = 0;
     this.saidLogin = false;
   }
 
   /** Count a failure. True once Hayward is down and the home network works. */
-  private isDown(err: unknown): boolean {
+  private isDown(err: unknown, isCommand = false): boolean {
     // A refusal, or being too busy, says nothing about the failures before it.
     if (!(err instanceof HaywardError) || !err.outage) return false;
     if (Date.now() - this.lastOutage >= OUTAGE_GAP_MS) {
@@ -259,7 +303,8 @@ export class HomeNetwork implements PoolApi {
       this.lastOutage = Date.now();
       this.checkSoon(true);
     }
-    if ((err.retryInMs ?? 0) >= LONG_WAIT_MS) {
+    // One refused command says too little to stay away for up to an hour.
+    if (!isCommand && err.wasAsked && (err.retryInMs ?? 0) >= LONG_WAIT_MS) {
       this.outages = Math.max(this.outages, OUTAGES);
       this.stayAwayUntil = Date.now() + err.retryInMs!;
     }
@@ -470,7 +515,7 @@ export class HomeNetwork implements PoolApi {
         this.cloudAnswered();
       } catch (err) {
         // One that was cut off here says nothing about Hayward.
-        if (d.at) this.isDown(err);
+        if (d.at) this.isDown(err, true);
         throw err;
       }
     };
@@ -544,7 +589,8 @@ export class HomeNetwork implements PoolApi {
     send: (deadline: Deadline, again: Deadline) => Promise<void>,
   ): Promise<void> {
     const { id } = target;
-    for (const off of this.offs) if (off.id === id && off.tries) this.drop(off);
+    // An earlier one that is still being sent as well: this one looks for both.
+    for (const off of this.offs) if (off.id === id) this.drop(off);
     // Known from the start, so that a newer "on" finds it.
     const off: Off = { ...target, atHome, isLateOn: false, isOver: false, isSent: false, isOn: false, tries: 0 };
     this.offs.add(off);
@@ -599,11 +645,17 @@ export class HomeNetwork implements PoolApi {
       const state = off.look(snap);
       off.isOn = state === 'on';
       // More "off" commands could cut short how a pump cools a heater down.
-      if (state === 'stopping' || (state === 'off' && !off.isLateOn)) return this.drop(off);
+      const isOver = state === 'stopping' || state === 'off';
+      if (isOver && !off.isLateOn) return this.drop(off);
       // Without a state, one more "off" is all that can be done.
-      if (state === 'off' || state === 'moving' || (state === 'unknown' && off.tries > 1)) return;
+      if (isOver || state === 'moving' || (state === 'unknown' && off.tries > 1)) return;
       await off.atHome(unlessOver(off, deadlineIn(COMMAND_TIMEOUT_MS)));
       this.options.log.info('OmniLogic: something may still have been on after an "off", so the plugin sent it again over your home network.');
+      await new Promise((resolve) => (off.timer = setTimeout(resolve, CONFIRM_MS)));
+      const after = off.look(await this.controller.check(deadlineIn(HOME_READ_MS)));
+      if (off.isOver) return;
+      off.isOn = after === 'on';
+      if (after === 'off' && !off.isLateOn) this.drop(off);
     } catch (err: any) {
       this.options.log.debug('OmniLogic: could not look whether an "off" worked.', String(err?.message));
     }

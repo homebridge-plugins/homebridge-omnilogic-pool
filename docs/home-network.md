@@ -33,11 +33,14 @@ its port (UDP 10444) on your router.
 
 ## What happens in an outage
 
+- Hayward runs everything while it works. The plugin also reads the controller at
+  every check, so that it is ready.
 - The plugin switches after two failed checks, usually within two minutes, or
   after one if Hayward is down and asks for a longer break. A
   rejected password or a refused command never makes it switch.
 - It goes back by itself once Hayward answers twice and shows the same as the
-  controller. The log has one line for each switch.
+  controller. If Hayward asked for a break, the plugin waits that long first, up to
+  an hour. If Hayward keeps failing again, it has to answer up to eight times. The log has one line for each switch.
 - It also works if Homebridge restarts during the outage. Your tiles stay the
   same.
 - Limits for heaters and pumps, service mode, off timers and Spa Ready work the
@@ -59,9 +62,13 @@ arrived. The next check shows what the equipment did.
 **"Off" is the exception.** If Hayward refuses it, fails or is slow, the plugin
 also sends it over your home network. In the two minutes after any "off", even one
 that Hayward accepted, the plugin looks at the controller. If the equipment is still
-on, it sends "off" again, up to four times. So if you turn something off in Apple Home
-and right after that turn it on at the controller, it can go off again. A pump
-that is stopping or cooling a heater down is left alone.
+on, it sends "off" again, up to four times. A pump that is stopping or cooling a
+heater down is left alone.
+
+**So for about two minutes after an "off" in Apple Home,** the plugin can undo
+anything else that turns the same equipment on: the controller, a schedule,
+Hayward's app, or a heater that needs the pump. Turning it on in Apple Home always
+ends this. If a schedule was undone, turn the equipment on again yourself.
 
 **When the controller itself is offline at Hayward,** Hayward can go on sending an old
 status. The plugin doesn't switch then. It says once in the log that the two

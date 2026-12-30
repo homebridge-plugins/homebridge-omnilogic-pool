@@ -8,6 +8,8 @@ export class HaywardError extends Error {
      * 'maybe' means that the request can have arrived.
      */
     readonly outage?: 'not sent' | 'maybe',
+    /** Hayward itself asked for that wait; otherwise it is the plugin's own. */
+    readonly wasAsked = false,
   ) {
     super(message);
   }

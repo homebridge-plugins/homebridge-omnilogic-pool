@@ -345,6 +345,7 @@ export class OmniLogicApi {
         explainHttpStatus(status),
         retryAfterMs(headers),
         status >= 500 ? 'maybe' : undefined,
+        retryAfterMs(headers) !== undefined,
       );
     }
     if (!REFUSED_IN_REPLY.test(body)) this.session.confirm();
