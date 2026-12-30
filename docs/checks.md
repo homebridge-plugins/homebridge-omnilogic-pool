@@ -48,7 +48,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `free-to-use` | Pass | No paid parts |
 | `source-public` | Pass | Public on GitHub |
 | `github-name` | Pass | Same name in `package.json` on GitHub and npm |
-| `github-version` | Pass | GitHub has 1.2.0-beta.5, npm's `latest` is 1.1.0 |
+| `github-version` | Pass | GitHub has 1.2.0-beta.7, npm's `latest` is 1.1.0 |
 | `github-releases` | Pass | Each version since 1.1.0 has one |
 | `readable-code` | Pass | Plain compiled TypeScript, not minified |
 | `licence` | Pass | Apache-2.0 |
@@ -60,7 +60,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `transport-keywords` | Pass here, open in 1.1.0 | `supports-hap` |
 | `not-deprecated` | Pass | npm |
 | `not-archived` | Pass | GitHub setting |
-| `recent-version` | Pass | 1.2.0-beta.5, 30 December 2026 |
+| `recent-version` | Pass | 1.2.0-beta.7, 30 December 2026 |
 | `no-critical-vulnerabilities` | Pass | `npm audit --omit=dev` finds none. CI checks it |
 | `no-high-vulnerabilities` | Pass | Same |
 | Friendly code review | Needs the owner | Ask Homebridge to look again after the next stable release |
