@@ -28,7 +28,7 @@ import {
   explainHttpStatus,
   retryAfterMs,
 } from './errors';
-import { Session } from './session';
+import { RequestCheck, Session } from './session';
 import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
 
 export {
@@ -78,6 +78,7 @@ export class OmniLogicApi {
     private readonly log: Logger,
     private readonly debug = false,
     tokenStore: TokenStore | null = null,
+    check?: RequestCheck,
   ) {
     this.data = axios.create({
       baseURL: OMNILOGIC_DATA_URL,
@@ -85,7 +86,8 @@ export class OmniLogicApi {
       transformResponse: [(d) => d],
       validateStatus: () => true,
     });
-    this.session = new Session(username, password, log, tokenStore);
+    if (check) this.data.interceptors.request.use(check);
+    this.session = new Session(username, password, log, tokenStore, check);
   }
 
   /** Every site on the account, in Hayward's order. */

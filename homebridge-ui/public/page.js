@@ -1,0 +1,258 @@
+{
+  const c = globalThis.choices;
+  const $ = (id) => document.getElementById(id);
+  const FIND_TIMEOUT_MS = 90_000;
+  const NO_SERVER =
+    'Your pool could not be looked up here. You can still press Save: the plugin finds your pool when Homebridge restarts. To use this button, restart Homebridge and open this page again.';
+
+  let blocks = [];
+  let isNew = false;
+  let found = null;
+  let isEditing = false;
+  let search = 0;
+  let form = null;
+
+  const config = () => blocks[0] ?? c.newSetup();
+
+  /** Hand the settings to Homebridge. Its own Save button stores them. */
+  function change(settings) {
+    blocks[0] = { ...config(), ...settings };
+    updateSaveButton();
+    return homebridge.updatePluginConfig(blocks);
+  }
+
+  function updateSaveButton() {
+    const ready = !form && config().username && config().password;
+    if (ready) homebridge.enableSaveButton?.();
+    else homebridge.disableSaveButton?.();
+  }
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter((child) => child != null));
+    return node;
+  }
+
+  function tick(label, checked, onChange) {
+    const box = el('input', { type: 'checkbox', checked });
+    box.addEventListener('change', () => {
+      onChange(box.checked);
+      const at = boxes().indexOf(box);
+      renderFound();
+      boxes()[at]?.focus();
+    });
+    return el('label', { className: 'tick' }, box, el('span', { textContent: label }));
+  }
+  const boxes = () => [...$('found').querySelectorAll('input')];
+
+  function itemRow(item) {
+    const isFire = c.isFire(config(), item);
+    if (!c.canChoose(config(), item)) {
+      const overrule = item.fire === 'name'
+        ? ` If it does not, add its Equipment ID, ${item.id}, to Not a Fire Feature in All settings.`
+        : '';
+      return el('li', {}, el('div', { textContent: item.name }),
+        el('div', { className: 'hint', textContent: `Left out because it may control a flame.${overrule}` }));
+    }
+    const shown = c.isShown(config(), item);
+    const row = el('li', {}, tick(item.name, shown, (on) => {
+      change(c.setShown(config(), found.items, item, on));
+    }));
+    if (isFire) {
+      row.append(el('div', { className: 'hint more', textContent: 'Apple Home can turn it off, never on.' }));
+    }
+    if (item.kind === 'chlorinator') {
+      row.append(el('div', { className: 'hint more', textContent: 'On and off are not confirmed on a real chlorinator yet, so check the OmniLogic app after using it.' }));
+    }
+    if (item.inUse && !shown) {
+      row.append(el('div', { className: 'notice', role: 'alert', textContent: `“${item.name}” will be removed from Apple Home. Its room, scenes and automations will be lost.` }));
+    }
+    if (shown && c.canSlide(config(), item)) {
+      row.append(el('div', { className: 'more' },
+        tick('Speed slider', c.hasSlider(config(), item), (on) => change(c.setSlider(config(), item, on))),
+        el('div', { className: 'hint', textContent: 'Apple Home then shows it as a fan. Not yet tried on a real pump.' })));
+    }
+    return row;
+  }
+
+  function showTicks(shows) {
+    return el('div', { className: 'shows' }, ...shows.map((name) =>
+      tick(name, c.hasShow(config(), name), (on) => change(c.setShow(config(), name, on)))));
+  }
+
+  function showsSection(openLists) {
+    const lights = found.items.filter((i) => i.kind === 'light');
+    const lost = c.unavailableShows(config(), found.items);
+    if (!lights.length && !lost.length) return null;
+    const section = el('div', {}, el('h2', { textContent: 'Light shows' }),
+      el('p', { className: 'hint', textContent: 'Each show you tick adds a switch to the light.' }));
+    c.showLists(found.items).forEach(({ lights: names, shows }, i) => {
+      const pick = (moving) => shows.filter((s) => s.moving === moving).map((s) => s.name);
+      const on = shows.filter((s) => c.hasShow(config(), s.name)).length;
+      section.append(el('details', { open: openLists[i] },
+        el('summary', { textContent: `${names.join(', ')}: ${on} of ${shows.length} shows` }),
+        el('h3', { textContent: 'Moving shows' }), showTicks(pick(true)),
+        el('h3', { textContent: 'Colors' }),
+        el('p', { className: 'hint', textContent: 'The color wheel in Apple Home also picks these.' }),
+        showTicks(pick(false))));
+    });
+    for (const light of lights.filter((l) => !l.shows.length)) {
+      section.append(el('p', { textContent: `${light.name}: this plugin does not know this light’s shows yet. It can still be turned on and off. The Homebridge log names its model when the plugin starts; please report it so its shows can be added.` }));
+    }
+    if (lost.length) {
+      section.append(el('h3', { textContent: 'Not available on your lights' }), showTicks(lost));
+    }
+    return section;
+  }
+
+  function renderFound() {
+    const section = $('found');
+    section.hidden = !found;
+    if (!found) return;
+    const openLists = [...section.querySelectorAll('details')].map((d) => d.open);
+    const { items, unsupported } = found;
+    const shown = items.filter((i) => c.isShown(config(), i));
+    const left = items.filter((i) => !c.isShown(config(), i));
+    const names = (list) => list.map((i) => i.name).join(', ');
+
+    const button = el('button', {
+      id: 'edit', className: 'btn btn-link px-0', type: 'button',
+      textContent: isEditing ? 'Done' : 'Change what appears',
+    });
+    button.setAttribute('aria-expanded', String(isEditing));
+    button.addEventListener('click', () => {
+      isEditing = !isEditing;
+      renderFound();
+      $('edit').focus();
+    });
+
+    section.replaceChildren(
+      el('h2', { id: 'count', textContent: `${shown.length} item${shown.length === 1 ? '' : 's'} will appear in Apple Home` }),
+      el('ul', { className: isEditing ? '' : 'short' }, ...(isEditing ? items.map(itemRow) : shown.map((i) => el('li', { textContent: i.name })))),
+      ...[
+        !isEditing && left.length && el('p', { textContent: `Left out: ${names(left)}.` }),
+        isEditing && showsSection(openLists),
+        unsupported.length && el('p', { textContent: `Found, but not supported yet: ${unsupported.join(', ')}.` }),
+      ].filter(Boolean),
+      button,
+    );
+  }
+
+  function say(text) {
+    $('message').textContent = text;
+  }
+
+  function forgetSearch() {
+    search += 1;
+    found = null;
+    isEditing = false;
+    $('find').disabled = false;
+    say('');
+    renderFound();
+  }
+
+  /** The tiles that exist now, so the page can warn before one is removed. */
+  async function currentTiles() {
+    try {
+      return (await homebridge.getCachedAccessories()).map((a) => a.context);
+    } catch {
+      return [];
+    }
+  }
+
+  function request(path, body) {
+    let timer;
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('late')), FIND_TIMEOUT_MS);
+    });
+    return Promise.race([homebridge.request(path, body), late]).finally(() => clearTimeout(timer));
+  }
+
+  async function find() {
+    const { username, password } = config();
+    forgetSearch();
+    if (!username || !password) {
+      say('Enter your email and password.');
+      $(username ? 'password' : 'email').focus();
+      return;
+    }
+    const mine = search;
+    $('find').disabled = true;
+    say('Looking for your pool. This can take a minute.');
+    const reply = await currentTiles()
+      .then((tiles) => request('/find', { username, password, tiles }))
+      .catch(() => ({ ok: false, message: NO_SERVER }));
+    // The login was changed meanwhile, so this answer is about another one.
+    if (mine !== search) return;
+    $('find').disabled = false;
+    say(reply.ok ? 'Found your pool.' : reply.message);
+    if (reply.ok) found = reply;
+    renderFound();
+  }
+
+  function render() {
+    $('email').value = config().username ?? '';
+    $('password').value = config().password ?? '';
+    const steps = isNew
+      ? [
+        'Press Save.',
+        'If Homebridge offers a child bridge, accept it. Then a problem with one plugin can’t slow down the others.',
+        'Restart Homebridge when it asks.',
+        'If you chose a child bridge, open the plugin’s menu, show its QR code, and scan it with the Home app.',
+      ]
+      : ['Press Save.', 'Restart Homebridge when it asks.'];
+    $('steps').replaceChildren(...steps.map((textContent) => el('li', { textContent })));
+    renderFound();
+    updateSaveButton();
+  }
+
+  async function openFull() {
+    const schema = await homebridge.getPluginConfigSchema();
+    const apply = (values) => {
+      const { username, password } = config();
+      change(c.fromForm(schema.schema, values));
+      if (config().username !== username || config().password !== password) forgetSearch();
+    };
+    const close = (values) => {
+      form.end();
+      form = null;
+      apply(values);
+      showFull(false);
+      render();
+      $('all').focus();
+    };
+    // Not showSchemaForm(): that one drops settings the form doesn't know. This
+    // one reports typing a moment late, so Save waits until Done is pressed.
+    form = homebridge.createForm(schema, { ...config() }, undefined, 'Done');
+    form.onChange(apply);
+    form.onCancel(close);
+    form.onSubmit(close);
+    showFull(true);
+    updateSaveButton();
+  }
+
+  function showFull(open) {
+    $('full').hidden = !open;
+    $('simple').hidden = open;
+  }
+
+  async function start() {
+    blocks = await homebridge.getPluginConfig();
+    isNew = !blocks.length;
+    for (const [id, key] of [['email', 'username'], ['password', 'password']]) {
+      $(id).addEventListener('input', () => {
+        const value = $(id).value;
+        change({ [key]: key === 'username' ? value.trim() : value });
+        forgetSearch();
+      });
+    }
+    $('login').addEventListener('submit', (event) => {
+      event.preventDefault();
+      void find();
+    });
+    $('all').addEventListener('click', () => void openFull());
+    render();
+  }
+
+  homebridge.addEventListener('ready', () => void start());
+}

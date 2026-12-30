@@ -23,7 +23,7 @@ import {
 } from './omnilogic-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
-import { showsForLight } from './light-shows';
+import { showsForLight, unavailableShows } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
 import { PumpSliderAccessory } from './accessories/pump-slider-accessory';
@@ -261,6 +261,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.nameNewTiles(desired);
     this.syncAccessories(desired, all.map((c) => c.ctx));
     this.logSummary(desired, topology);
+    this.logUnavailableShows();
     this.startPolling();
   }
 
@@ -309,6 +310,18 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     if (topology.unsupported.length) {
       this.log.info(
         `OmniLogic: found but not supported yet: ${topology.unsupported.join(', ')}.`,
+      );
+    }
+  }
+
+  private logUnavailableShows(): void {
+    const lights = this.accessories
+      .filter((a) => a.context.kind === 'light')
+      .map(({ context: c }) => ({ type: c.lightType, v2: c.lightV2 }));
+    const missing = unavailableShows(this.config.lightShows ?? [], lights);
+    if (lights.length && missing.length) {
+      this.log.warn(
+        `OmniLogic: skipped these light shows, because no light in Apple Home has them: ${missing.join(', ')}.`,
       );
     }
   }

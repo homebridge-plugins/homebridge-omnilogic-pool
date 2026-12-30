@@ -93,6 +93,15 @@ export function showsForLight(type: string | undefined, v2: boolean): LightShow[
   return namesFor(type, v2).map((name, id) => ({ id, name }));
 }
 
+/** Saved shows that none of these lights can play. */
+export function unavailableShows(
+  saved: string[],
+  lights: { type?: string; v2?: boolean }[],
+): string[] {
+  const known = new Set(lights.flatMap((l) => showsForLight(l.type, !!l.v2)).map((s) => s.name));
+  return saved.filter((name) => !known.has(name));
+}
+
 function namesFor(type: string | undefined, v2: boolean): string[] {
   switch (type) {
     case 'COLOR_LOGIC_2_5':
