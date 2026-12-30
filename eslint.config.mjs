@@ -28,7 +28,7 @@ export default tseslint.config(
     languageOptions: {
       sourceType: 'script',
       globals: Object.fromEntries(
-        ['require', 'process', 'document', 'homebridge', 'setTimeout', 'clearTimeout'].map((g) => [g, 'readonly']),
+        ['require', 'process', 'document', 'homebridge', 'navigator', 'setTimeout', 'clearTimeout'].map((g) => [g, 'readonly']),
       ),
     },
     rules: { '@typescript-eslint/no-require-imports': 'off' },

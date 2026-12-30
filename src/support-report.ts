@@ -109,6 +109,27 @@ function equipment({ topology, telemetry }: ReportInput): string[] {
   return out;
 }
 
+/** The latest report, for the Copy button on the settings page. */
+const latestFile = (folder: string) => path.join(folder, 'omnilogic-support-report.txt');
+
+export function saveReport(folder: string, report: string): void {
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(latestFile(folder), report, { mode: 0o600 });
+  } catch {
+    // It can still be printed in the log.
+  }
+}
+
+export function savedReport(folder: string): { ok: true; report: string; at: number } | { ok: false } {
+  try {
+    const file = latestFile(folder);
+    return { ok: true, report: fs.readFileSync(file, 'utf8'), at: fs.statSync(file).mtimeMs };
+  } catch {
+    return { ok: false };
+  }
+}
+
 const PROBLEM = 'problem';
 const markFile = (folder: string) => path.join(folder, 'omnilogic-report-printed');
 

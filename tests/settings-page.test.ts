@@ -8,6 +8,7 @@ import axios from 'axios';
 
 import { PoolFinder, onlyReads } from '../src/find-pool';
 import { OMNILOGIC_AUTH_URL, OMNILOGIC_DATA_URL, OMNILOGIC_REFRESH_URL } from '../src/settings';
+import { saveReport } from '../src/support-report';
 import { TokenStore } from '../src/token-store';
 import { FakeCloud, status } from './fake-cloud';
 import { BIG_POOL } from './big-pool';
@@ -205,12 +206,12 @@ describe('the page server in the packed plugin', () => {
     }
   });
 
-  function open(): { child: ChildProcess; output: () => string; next: () => Promise<any>; ended: Promise<unknown[]> } {
+  function open(storagePath = fs.mkdtempSync(path.join(folder, 'hb-'))): { child: ChildProcess; output: () => string; next: () => Promise<any>; ended: Promise<unknown[]> } {
     let output = '';
     const child = fork(path.join(plugin, 'homebridge-ui', 'server.js'), [], {
       silent: true,
       execArgv: ['--require', require.resolve('tsx/cjs'), '--require', path.join(__dirname, 'fake-hayward.ts')],
-      env: { ...process.env, HOMEBRIDGE_STORAGE_PATH: fs.mkdtempSync(path.join(folder, 'hb-')) },
+      env: { ...process.env, HOMEBRIDGE_STORAGE_PATH: storagePath },
     });
     for (const stream of [child.stdout!, child.stderr!]) stream.on('data', (d) => (output += d));
     return {
@@ -259,6 +260,24 @@ describe('the page server in the packed plugin', () => {
     child.disconnect();
     await ended;
     assert.match(output(), /^(Incoming Request: \/check\n){3}Incoming Request: \/find\n$/);
+  });
+
+  it('hands over the saved report, or says there is none', async () => {
+    const hb = fs.mkdtempSync(path.join(folder, 'hb-'));
+    const report = async () => {
+      const { child, next, ended } = open(hb);
+      await next();
+      child.send({ action: 'request', requestId: '1', path: '/report' });
+      const { payload } = await next();
+      child.disconnect();
+      await ended;
+      return payload.data;
+    };
+    assert.deepEqual(await report(), { ok: false });
+    saveReport(path.join(hb, 'persist'), 'the report');
+    const { at, ...reply } = await report();
+    assert.deepEqual(reply, { ok: true, report: 'the report' });
+    assert.ok(Math.abs(at - Date.now()) < 60_000);
   });
 
   it('ends quietly when closed in the middle of a search', async () => {
