@@ -65,6 +65,7 @@ equipment automatically and exposes them as HomeKit accessories.
 | `password` | — | OmniLogic account password (required) |
 | `pollIntervalSeconds` | `30` | Telemetry poll cadence. Min `15`. Values below `30` may trigger Hayward rate limiting. |
 | `temperatureUnits` | `F` | `F` or `C` — affects what HomeKit displays for heater setpoints. |
+| `waterTemperatureSensors` | `all` | `all`, `pool` or `none`. |
 | `exposeHeaters` | `true` | Expose heaters as Thermostats. |
 | `exposeLights` | `true` | Expose ColorLogic lights as Lightbulbs. |
 | `exposePumps` | `true` | Expose filter and auxiliary pumps. |
@@ -92,14 +93,9 @@ Apple Home summarizes a room by combining every temperature in it, so a room
 holding the pool, the spa and their heaters shows a range such as 68–102°.
 A plugin can't change that summary, but you can control what goes into it:
 
-- **Give the pool temperature its own room.** Move *Pool Water Temperature*
-  to a room called "Pool"; that room then shows a single number.
-- **Hide readings you don't need.** At startup the Homebridge log lists each
-  body of water as `Spa (BoW id=12)`. Adding `12` to `hideEquipmentIds`
-  hides the spa's water temperature sensor and leaves its other equipment.
-  Heaters are thermostats and also report a temperature; hide one by its own
-  ID, or all of them with `"exposeHeaters": false`, if you don't control them
-  from HomeKit.
+- Set **Water Temperature Sensors** to *Pool only* in the plugin settings.
+- Move *Pool Water Temperature* to its own room in the Home app. Heaters are
+  thermostats and count too, so leave them in another room.
 
 The controller can only measure water that is flowing past its sensor. While
 the pump is off, the last real reading is shown.

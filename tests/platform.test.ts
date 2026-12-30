@@ -80,7 +80,7 @@ let hb: HomebridgeAPI;
 let platform: OmniLogicPlatform;
 let logs: string[];
 
-function makePlatform(): OmniLogicPlatform {
+function makePlatform(config = {}): OmniLogicPlatform {
   const log = Object.fromEntries(
     ['info', 'warn', 'error', 'debug'].map((level) => [
       level,
@@ -89,7 +89,7 @@ function makePlatform(): OmniLogicPlatform {
   );
   const p = new OmniLogicPlatform(
     log as any,
-    { platform: 'OmniLogicPool', username: 'me@example.com', password: 'pw' },
+    { platform: 'OmniLogicPool', username: 'me@example.com', password: 'pw', ...config },
     hb as any,
   );
   const http = p.api as unknown as { auth: AxiosInstance; data: AxiosInstance };
@@ -270,6 +270,28 @@ describe('water temperature without a reading (#20)', () => {
       read('Pool Water Temperature', 'TemperatureSensor', 'CurrentTemperature'),
     );
   });
+});
+
+describe('waterTemperatureSensors setting (#20)', () => {
+  const spa = '<Body-of-water><System-Id>7</System-Id><Name>Spa</Name><Type>BOW_SPA</Type></Body-of-water>';
+  const pool = 'Pool Water Temperature';
+  for (const [setting, expected] of [
+    [undefined, [pool, 'Spa Water Temperature']],
+    ['all', [pool, 'Spa Water Temperature']],
+    ['pool', [pool]],
+    ['none', []],
+  ] as const) {
+    it(`${setting ?? 'unset'} shows ${expected.length} sensor(s)`, async () => {
+      cloud.msp = MSP
+        .replace('<Name>Pool</Name>', '<Name>Pool</Name><Type>BOW_POOL</Type>')
+        .replace('</Backyard>', `${spa}</Backyard>`);
+      platform = makePlatform({ waterTemperatureSensors: setting });
+      await discover();
+      const names = platform.accessories.map((a) => a.displayName);
+      assert.deepEqual(names.filter((n) => n.endsWith('Water Temperature')), expected);
+      assert.ok(names.includes('Pool Heater'));
+    });
+  }
 });
 
 describe('bad cloud responses', () => {

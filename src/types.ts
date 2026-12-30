@@ -5,6 +5,7 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   password: string;
   pollIntervalSeconds?: number;
   temperatureUnits?: 'F' | 'C';
+  waterTemperatureSensors?: 'all' | 'pool' | 'none';
   exposeChlorinator?: boolean;
   exposeRelays?: boolean;
   exposePumps?: boolean;

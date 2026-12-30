@@ -7,53 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.5] - 2026-12-30
+## [1.1.0] - 2026-12-30
 
-Recommended for everyone: in 1.0.4 and earlier, live updates never reached
-HomeKit.
+**Recommended for everyone.** Before this version, changes at the pool didn't
+reach the Home app properly. After updating, some tiles, especially heaters,
+may look different: they now show what your OmniLogic controller reports.
+
+### New setting
+
+- **Water Temperature Sensors**: choose *Pool and spa*, *Pool only* or *None*
+  in the plugin settings. Apple Home combines every temperature in a room
+  into one range. To see just the pool, choose *Pool only* and move the *Pool
+  Water Temperature* tile to its own room in the Home app. (#20)
 
 ### Fixed
 
-- **Live updates now reach HomeKit.** Every telemetry update crashed inside
-  the accessory code, and the crash was only visible at debug log level.
-  Heaters were hit hardest: they always showed "off" with a 26 °C (79 °F)
-  setpoint, whatever the controller said. Other tiles only caught up when
-  HomeKit happened to re-read them.
-- **Lights turn off when told to** (#19). "Off" was sent as light show 0,
-  which is the Voodoo Lounge show, so it could switch the lights on. Lights
-  now use the controller's power command. Turning on no longer picks a show,
-  leaving the controller to resume the last one.
-- **Lights that are off no longer show as on** (#19). Only the light's power
-  state is used now; before, the remembered show or speed counted as "on".
-- **No more invented 20 °C (68 °F) water temperature** (#20). The controller
-  reports no temperature while water isn't flowing past the sensor. The last
-  real reading is now kept, including across restarts. A water temperature
-  sensor that has never had a reading shows "No Response".
-- Tiles no longer flip back right after a tap while the Hayward cloud is
-  still reporting the old state. If the controller rejects a command, the
-  tile returns to the real state.
-- An empty configuration response from the cloud no longer removes all
-  accessories (and their rooms and automations) from HomeKit.
-- Relays are switched with 1/0 instead of a pump speed percentage.
+- **The Home app now follows your pool.** Heaters were stuck on "off" and
+  79°F (26°C), and other tiles could be out of date.
+- **Lights turn off when you ask.** "Off" could start the Voodoo Lounge show
+  instead. Turning a light on no longer forces a show; the controller decides
+  which one to resume. (#19)
+- **Lights that are off no longer show as on.** (#19)
+- **No more made-up 68°F (20°C) water temperature.** The controller can't
+  measure the water while it isn't flowing, so the last real reading stays. A
+  water sensor that has never had a reading shows "No Response". (#20)
+- Tiles no longer flip back right after you tap them. If the controller
+  refuses a command, the tile returns to its real state.
+- A bad response from the Hayward cloud no longer removes all your
+  accessories, with their rooms and automations.
+- The log now says when the Hayward cloud stops responding and when it is
+  back.
 
 ### Security
 
-- **The Hayward user ID is now masked in logs**, as the README promised. It
-  appeared in the normal startup log and in `debug` request logs. Passwords
-  and session tokens were already masked.
-- Updated locked dependencies to clear the published advisories that have a
-  non-breaking fix.
+- Your Hayward user ID is now hidden in the logs. Passwords and session
+  tokens already were. If you posted logs publicly before, they may contain
+  the ID.
+- Updated dependencies.
 
-### Changed
+### For developers
 
-- A telemetry outage is logged once as a warning, and once on recovery,
-  instead of only at debug level.
-- README: how to get one clear pool temperature in Apple Home, and
-  corrections to the equipment, configuration and API sections.
-
-### Added
-
-- End-to-end tests that run the plugin on real Homebridge classes against a
+- Relays are switched with 1/0 instead of a pump speed percentage.
+- End-to-end tests run the plugin on real Homebridge classes against a
   simulated controller.
 
 ## [1.0.4] - 2026-07-30

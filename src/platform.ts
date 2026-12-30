@@ -280,7 +280,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           });
         }
       }
-      if (keep(bow.systemId)) {
+      const sensors = cfg.waterTemperatureSensors ?? 'all';
+      const wantsSensor =
+        sensors === 'all' || (sensors === 'pool' && bow.type !== 'BOW_SPA');
+      if (wantsSensor && keep(bow.systemId)) {
         result.push({
           kind: 'temperature',
           mspSystemId: topology.mspSystemId,
