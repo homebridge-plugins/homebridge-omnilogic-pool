@@ -14,6 +14,7 @@ const WHITE: Color = { hue: 0, saturation: 0 };
 /** Wait for the finger to stop: each new color can take the light seconds. */
 const COLOR_SETTLE_MS = 400;
 const MAX_SETTLE_MS = 2_000;
+const AFTER_OFF_MS = 2_000;
 
 interface LightChange {
   on?: boolean;
@@ -141,7 +142,6 @@ export class LightAccessory extends BaseAccessory {
     const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
     if (!Number.isFinite(state)) return;
     this.report(this.on, !OFF_STATES.has(state));
-    if (!this.on.value && !this.on.isHeld) this.stopOffTimer();
 
     const show = Number(node['@_currentShow'] ?? NaN);
     if (Number.isInteger(show)) this.report(this.show, show);
@@ -152,6 +152,12 @@ export class LightAccessory extends BaseAccessory {
       this.report(this.brightness, level);
     }
     this.publish();
+  }
+
+  protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
+    const node = this.telemetryNode(snap);
+    const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
+    return Number.isFinite(state) ? !OFF_STATES.has(state) : undefined;
   }
 
   protected publish(): void {
@@ -184,12 +190,15 @@ export class LightAccessory extends BaseAccessory {
 
   private async setPower(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    if (on) this.requireInService();
+    if (on) {
+      this.requireInService();
+      this.offTimer.start();
+    }
+    this.offAskedAt = on ? -Infinity : Date.now();
     await this.applySet(this.ctx.name, this.on, on, () =>
       this.request({ on }),
     );
-    if (on) this.startOffTimer();
-    else this.stopOffTimer();
+    if (!on) this.offTimer.offAccepted();
     this.publish();
   }
 
@@ -197,15 +206,34 @@ export class LightAccessory extends BaseAccessory {
     // HomeKit turns the light off separately; there is no 0% level.
     if (Number(value) <= 0) return;
     this.requireInService();
+    if (await this.isTurningOff()) {
+      this.publish();
+      return;
+    }
     const brightness = toLevel(Number(value));
-    await this.applySet(
-      `${this.ctx.name} brightness`,
-      this.brightness,
-      brightness,
-      () => this.request({ brightness }),
-    );
+    // The controller turns the light on for this, so say so.
+    const isOff = !this.on.value;
+    if (isOff) this.offTimer.start();
+    const send = () => this.request(isOff ? { on: true, brightness } : { brightness });
+    await Promise.all([
+      this.applySet(`${this.ctx.name} brightness`, this.brightness, brightness, send),
+      isOff && this.on.set(true, send),
+    ]);
     this.publish();
   }
+
+  /**
+   * A scene that turns the light off can also save its brightness and color,
+   * and they may arrive a moment later. They must not turn it on again.
+   */
+  private async isTurningOff(): Promise<boolean> {
+    const justNow = () => Date.now() - this.offAskedAt < AFTER_OFF_MS;
+    if (!justNow()) return false;
+    // An "on" in the same request may still be on its way.
+    await new Promise((resolve) => setImmediate(resolve));
+    return justNow();
+  }
+  private offAskedAt = -Infinity;
 
   /** Hue and saturation arrive separately, so wait for both. */
   private async setColor(part: Partial<Color>): Promise<void> {
@@ -223,7 +251,10 @@ export class LightAccessory extends BaseAccessory {
 
   private async pickColor(wanted: Color): Promise<void> {
     // A scene also saves the wheel. Its own show, or "off", matters more.
-    if (this.waiting.named || this.waiting.on === false) return;
+    if (this.waiting.named || this.waiting.on === false || (await this.isTurningOff())) {
+      setImmediate(() => this.publish());
+      return;
+    }
     const show = closestColor(wanted, this.shows);
     if (show) await this.play(show);
     // Homebridge stores the touched color after this returns; then correct it.
@@ -232,14 +263,14 @@ export class LightAccessory extends BaseAccessory {
 
   private async play(show: LightShow, named = false): Promise<void> {
     const change = { on: true, show: show.id, named };
-    const wasOn = this.on.value;
+    if (named) this.offAskedAt = -Infinity;
+    if (!this.on.value) this.offTimer.start();
     await Promise.all([
       this.applySet(`${this.ctx.name} show "${show.name}"`, this.show, show.id, () =>
         this.request(change),
       ),
       this.on.set(true, () => this.request(change)),
     ]);
-    if (!wasOn && this.on.value) this.startOffTimer();
   }
 
   private async setShow(

@@ -118,9 +118,9 @@ describe('turn off after a set time (#61)', () => {
     cloud.state.relay = 1;
     await wait(9 * MIN);
     assert.deepEqual(sent(), ['1']);
-    await wait(2 * MIN);
-    assert.deepEqual(sent(), ['1', '0']);
+    await wait(MIN);
     cloud.state.relay = 0;
+    assert.deepEqual(sent(), ['1', '0']);
     await wait(20 * MIN);
     assert.deepEqual(sent(), ['1', '0']);
   });
@@ -146,6 +146,7 @@ describe('turn off after a set time (#61)', () => {
     mock.timers.setTime(Date.now() + 60 * MIN);
     restart(timer(5, 10));
     await launch();
+    await wait(30_000);
     assert.deepEqual(sent(), ['1', '0']);
   });
 
@@ -155,10 +156,10 @@ describe('turn off after a set time (#61)', () => {
     cloud.state.relay = 1;
     cloud.setStatus = 5;
     await wait(2 * MIN);
-    assert.ok(count('Trying again soon') >= 1);
+    assert.ok(count('The plugin keeps trying') === 1);
     cloud.setStatus = 0;
     cloud.sent = [];
-    await wait(MIN);
+    await wait(2 * MIN);
     assert.equal(sent()[0], '0');
   });
 

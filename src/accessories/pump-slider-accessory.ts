@@ -1,7 +1,7 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
-import { isEquipmentOn, isPriming, pumpSpeedToUse } from './switch-accessory';
+import { isEquipmentOn, isPriming, pumpSpeedToUse, saysOn } from './switch-accessory';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 import { Deadline } from '../settings';
@@ -43,10 +43,13 @@ export class PumpSliderAccessory extends BaseAccessory {
     if (!node) return;
     this.priming = isPriming(node);
     this.report(this.on, isEquipmentOn(node));
-    if (!this.on.value && !this.on.isHeld) this.stopOffTimer();
     const speed = pumpSpeedToUse(node);
     if (speed !== undefined) this.report(this.speed, speed);
     this.publish();
+  }
+
+  protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
+    return saysOn(this.telemetryNode(snap));
   }
 
   protected publish(): void {
@@ -67,8 +70,8 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.refuse('The controller has not reported its speed yet.');
     }
     const speed = this.wanted ?? this.allowed(this.speed.value);
+    this.offTimer.start();
     await this.applySet(this.ctx.name, this.on, true, () => this.queue(speed));
-    if (this.on.value) this.startOffTimer();
     this.publish();
   }
 
@@ -79,12 +82,11 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.refuse('The pump is priming, and the controller sets its speed until that is done.');
     }
     const speed = this.allowed(Number(value));
-    const wasOn = this.on.value;
+    if (!this.on.value) this.offTimer.start();
     await Promise.all([
       this.applySet(`${this.ctx.name} speed`, this.speed, speed, () => this.queue(speed)),
       this.on.set(true, () => this.queue(speed)),
     ]);
-    if (!wasOn && this.on.value) this.startOffTimer();
     this.publish();
   }
 
@@ -95,7 +97,7 @@ export class PumpSliderAccessory extends BaseAccessory {
       this.send(0, deadline),
       true,
     );
-    this.stopOffTimer();
+    this.offTimer.offAccepted();
     this.publish();
   }
 

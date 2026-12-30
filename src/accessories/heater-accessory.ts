@@ -83,6 +83,7 @@ export class HeaterAccessory extends BaseAccessory {
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     const bow = this.bowTelemetry(snap);
+    this.saysOn = undefined;
     if (!node && !bow) return;
 
     const reportedF =
@@ -108,10 +109,18 @@ export class HeaterAccessory extends BaseAccessory {
       this.reportedF = setpointF;
       this.report(this.targetTempC, this.fToC(setpointF));
     }
-    if (node) this.report(this.enabled, enabled);
-    if (!this.enabled.value && !this.enabled.isHeld) this.stopOffTimer();
+    // A reply without it must not show a running heater as off.
+    const says = enableStr !== '' || node?.['@_heaterState'] !== undefined;
+    this.saysOn = says ? enabled : undefined;
+    if (says) this.report(this.enabled, enabled);
     this.isHeating = this.readBurners(snap);
     this.publish();
+  }
+
+  private saysOn: boolean | undefined;
+
+  protected reportsOn(): boolean | undefined {
+    return this.saysOn;
   }
 
   /** Whether it is heating now, or undefined if the controller doesn't say. */
@@ -188,6 +197,7 @@ export class HeaterAccessory extends BaseAccessory {
         this.refuse('The controller has not said what temperature it is set to, and it may be above your maximum.');
       }
     }
+    if (want) this.offTimer.start();
     await this.runApiSet(name, this.enabled, want, async (deadline) => {
       if (want && this.reportedF !== null && this.reportedF > this.limitsF.max) {
         // Otherwise turning it on would heat past the owner's limit.
@@ -208,8 +218,7 @@ export class HeaterAccessory extends BaseAccessory {
         deadline,
       );
     }, !want);
-    if (want) this.startOffTimer();
-    else this.stopOffTimer();
+    if (!want) this.offTimer.offAccepted();
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {

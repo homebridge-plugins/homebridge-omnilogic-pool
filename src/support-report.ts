@@ -101,19 +101,24 @@ function equipment({ topology, telemetry }: ReportInput): string[] {
   return out;
 }
 
-/** True once each time the owner turns the setting on. */
-export function shouldPrintReport(folder: string, wanted: boolean): boolean {
-  const mark = path.join(folder, 'omnilogic-report-printed');
+const markFile = (folder: string) => path.join(folder, 'omnilogic-report-printed');
+
+/** True until it was printed once, each time the owner turns the setting on. */
+export function isReportDue(folder: string, wanted: boolean): boolean {
   try {
-    if (!wanted) {
-      fs.rmSync(mark, { force: true });
-      return false;
-    }
-    if (fs.existsSync(mark)) return false;
-    fs.mkdirSync(folder, { recursive: true });
-    fs.writeFileSync(mark, '');
+    if (!wanted) fs.rmSync(markFile(folder), { force: true });
+    else if (fs.existsSync(markFile(folder))) return false;
   } catch {
     // Printing it twice is better than not at all.
   }
   return wanted;
+}
+
+export function markReportPrinted(folder: string): void {
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(markFile(folder), '');
+  } catch {
+    // As above.
+  }
 }

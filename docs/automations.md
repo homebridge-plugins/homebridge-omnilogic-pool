@@ -28,7 +28,8 @@ Siri uses the tile's name. If two are alike, rename one in the Home app.
 
 In the plugin's settings, open **What to Show**, add the waterfall's Equipment ID
 and 60 minutes under **Turn Off After a Set Time**, and restart. If Homebridge or
-the internet is down at that moment, it's turned off as soon as they're back.
+the internet is down at that moment, it's turned off within about five minutes of
+both being back, even if that is days later and something else had turned it on.
 
 ## Tell me when the spa is ready
 
@@ -36,8 +37,8 @@ the internet is down at that moment, it's turned off as soon as they're back.
 2. In the Home app, open the new **Spa Ready** sensor's settings and turn on
    notifications.
 
-The notification says the sensor "opened". It opens once each time you heat the
-spa. Always check the water before anyone gets in.
+The notification says the sensor "opened". It opens once each time the spa
+warms up. Always check the water before anyone gets in.
 
 ## Tell me when something is wrong
 

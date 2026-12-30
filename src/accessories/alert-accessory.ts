@@ -28,6 +28,10 @@ abstract class AlertAccessory extends BaseAccessory {
     return true;
   }
 
+  onTelemetry(): void {
+    this.publish();
+  }
+
   protected publish(): void {
     if (!this.isKnown()) return;
     this.service.updateCharacteristic(
@@ -37,47 +41,80 @@ abstract class AlertAccessory extends BaseAccessory {
   }
 }
 
+const isYes = (value: unknown) => /^(yes|true|on|1)$/i.test(String(value));
+const isNo = (value: unknown) => /^(no|false|off|0)$/i.test(String(value));
+/** Cooled down by this much, warming up again is worth another alert. */
+const COOLED_F = 5;
+
 /** Opens once for each time the spa is asked to heat, when it gets there. */
 export class SpaReadyAccessory extends AlertAccessory {
   private warmChecks = 0;
+  private coolChecks = 0;
 
-  onTelemetry(snap: TelemetrySnapshot): void {
-    const heater = (this.ctx.heaterIds ?? [])
-      .map((id) => snap.byId.get(id))
-      .find((n) => /^(yes|true|on|1)$/i.test(String(n?.['@_enable'])));
+  protected setup(): void {
+    super.setup();
+    this.isOpen = this.ctx.announcedF !== undefined;
+  }
+
+  protected onNewTelemetry(snap: TelemetrySnapshot): void {
+    const heaters = (this.ctx.heaterIds ?? []).map((id) => snap.byId.get(id));
+    const heater = heaters.find((n) => isYes(n?.['@_enable']));
     const targetF = Number(heater?.['@_Current-Set-Point']);
-    const { context } = this.accessory;
-    if (!(targetF > 0)) {
-      this.warmChecks = 0;
-      context.announcedF = undefined;
-    } else {
-      // Asking for a higher temperature is a new request.
-      if (targetF > (context.announcedF ?? Infinity)) {
-        context.announcedF = undefined;
-        this.warmChecks = 0;
-      }
-      const bow = this.bowTelemetry(snap);
-      // The reading is -1, or stops being live, while no water flows.
-      const flows = Number(bow?.['@_flow'] ?? 1) > 0;
-      const isWarm = flows && Number(bow?.['@_waterTemp']) >= targetF;
-      this.warmChecks = isWarm ? this.warmChecks + 1 : 0;
-      if (this.warmChecks >= 2) context.announcedF ??= targetF;
+    if (heater && targetF > 0) {
+      this.follow(targetF, snap);
+    } else if (heaters.length && heaters.every((n) => isNo(n?.['@_enable']))) {
+      // Only a clear "off" ends it; a reply can leave the heater out.
+      this.announce(undefined);
     }
-    this.isOpen = context.announcedF !== undefined;
+  }
+
+  private follow(targetF: number, snap: TelemetrySnapshot): void {
+    const announced = this.ctx.announcedF;
+    // Asking for a higher temperature is a new request.
+    if (announced !== undefined && targetF > announced) this.announce(undefined);
+    else if (announced !== undefined && targetF < announced) this.announce(targetF);
+
+    const bow = this.bowTelemetry(snap);
+    const water = Number(bow?.['@_waterTemp']);
+    // The reading is -1, or stops being live, while no water flows.
+    if (!(water > 0) || !(Number(bow?.['@_flow'] ?? 1) > 0)) {
+      this.warmChecks = 0;
+      this.coolChecks = 0;
+      return;
+    }
+    this.warmChecks = water >= targetF ? this.warmChecks + 1 : 0;
+    this.coolChecks = water <= targetF - COOLED_F ? this.coolChecks + 1 : 0;
+    if (this.coolChecks >= 2) this.announce(undefined);
+    if (this.warmChecks >= 2) this.announce(targetF);
+  }
+
+  private announce(targetF: number | undefined): void {
+    if (targetF === undefined) this.warmChecks = 0;
+    if (this.ctx.announcedF === targetF) return;
+    this.accessory.context.announcedF = targetF;
+    this.isOpen = targetF !== undefined;
+    this.save();
     this.publish();
   }
 }
 
 /** Opens when the controller is being serviced or Hayward lists an alarm. */
 export class PoolAlertAccessory extends AlertAccessory {
-  private lastReason: string | null = null;
+  private last: boolean | null = null;
   private sameChecks = 0;
 
-  protected isKnown(): boolean {
-    return this.lastReason !== null || this.platform.alarms.count !== undefined;
+  protected setup(): void {
+    super.setup();
+    this.isOpen = this.ctx.alertOpen ?? false;
   }
 
-  onTelemetry(): void {
+  protected isKnown(): boolean {
+    if (this.ctx.alertOpen === undefined) return false;
+    // Without the alarms, "closed" would be a guess.
+    return !this.platform.alarms.failing || this.platform.isBeingServiced();
+  }
+
+  protected onNewTelemetry(): void {
     const { count } = this.platform.alarms;
     const reason = this.platform.isBeingServiced()
       ? 'the controller is in service or configuration mode'
@@ -86,12 +123,16 @@ export class PoolAlertAccessory extends AlertAccessory {
         : count === undefined
           ? null
           : '';
-    this.sameChecks = !!reason === !!this.lastReason && reason !== null ? this.sameChecks + 1 : 1;
-    this.lastReason = reason;
-    if (reason !== null && this.sameChecks >= 2 && this.isOpen !== !!reason) {
-      this.isOpen = !!reason;
+    const isWrong = reason === null ? null : !!reason;
+    this.sameChecks = isWrong === this.last ? this.sameChecks + 1 : 1;
+    this.last = isWrong;
+    if (isWrong === null || this.sameChecks < 2 || this.ctx.alertOpen === isWrong) return;
+    if (isWrong || this.ctx.alertOpen) {
       this.platform.log.info(`${this.ctx.name}: ${reason || 'nothing is reported any more'}.`);
     }
+    this.isOpen = isWrong;
+    this.accessory.context.alertOpen = isWrong;
+    this.save();
     this.publish();
   }
 }

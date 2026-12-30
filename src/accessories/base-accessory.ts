@@ -3,6 +3,8 @@ import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { OptimisticValue } from './optimistic-value';
+import { RefusedError } from '../errors';
+import { OffTimer, TimerHost } from './off-timer';
 import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
 
 const OFF_PATIENCE_MS = 2_000;
@@ -43,7 +45,8 @@ export abstract class BaseAccessory {
   }
 
   receive(snap: TelemetrySnapshot): void {
-    this.checkOffTimer();
+    const isNew = snap !== this.lastSnap;
+    this.lastSnap = snap;
     if (this.telemetryNode(snap)) {
       this.seenAt = snap.timestamp;
     } else if (this.seenAt === null && this.listed && !this.saidSilent) {
@@ -53,49 +56,63 @@ export abstract class BaseAccessory {
       );
     }
     this.onTelemetry(snap);
+    // Setting up a tile again shows it the same status twice.
+    const isOn = isNew ? this.reportsOn(snap) : undefined;
+    if (isOn !== undefined) this.offTimer.report(isOn);
+    if (isNew) this.onNewTelemetry(snap);
   }
+  private lastSnap: TelemetrySnapshot | null = null;
+
+  /** On or off if the controller clearly says so, else undefined. */
+  protected reportsOn(_snap: TelemetrySnapshot): boolean | undefined {
+    return undefined;
+  }
+
+  /** For what must count each status once. */
+  protected onNewTelemetry(_snap: TelemetrySnapshot): void {}
 
   /** Turn it off, whatever kind it is. Nothing to do for a sensor. */
   protected turnOff(): Promise<void> {
     return Promise.resolve();
   }
 
-  /** Called after Apple Home turned it on. */
-  protected startOffTimer(): void {
-    const minutes = this.platform.offAfterMinutes(this.ctx.equipmentId);
-    if (minutes === undefined) return;
-    this.setOffAt(Date.now() + minutes * 60_000);
+  /** Set once its tile is removed, so it can't come back from the cache. */
+  removed = false;
+
+  protected readonly offTimer = new OffTimer(this.timerHost());
+
+  /** Functions, because the context and the fields are replaced later. */
+  private timerHost(): TimerHost {
+    return {
+      name: () => this.ctx.name,
+      log: () => this.platform.log,
+      minutes: () => this.platform.offAfterMinutes(this.ctx.equipmentId),
+      offAt: () => this.ctx.offAt,
+      setOffAt: (at) => {
+        if (this.ctx.offAt === at) return;
+        this.accessory.context.offAt = at;
+        this.save();
+      },
+      turnOff: () => this.turnOff(),
+    };
   }
 
-  protected stopOffTimer(): void {
-    if (this.ctx.offAt !== undefined) this.setOffAt(undefined);
+  /** Save the context now, so that a crash can't lose it. */
+  protected save(): void {
+    if (!this.removed) this.platform.hbApi.updatePlatformAccessories([this.accessory]);
   }
 
-  /** Saved at once, so a restart doesn't leave it running. */
-  private setOffAt(at: number | undefined): void {
-    this.accessory.context.offAt = at;
-    this.platform.hbApi.updatePlatformAccessories([this.accessory]);
+  checkOffTimer(): void {
+    this.offTimer.check();
   }
 
-  /** Runs with every status check, so a failed "off" is tried again. */
-  private checkOffTimer(): void {
-    const { offAt, name } = this.ctx;
-    if (offAt === undefined || this.turningOff) return;
-    // The owner removed the timer meanwhile.
-    if (this.platform.offAfterMinutes(this.ctx.equipmentId) === undefined) {
-      this.stopOffTimer();
-      return;
-    }
-    if (Date.now() < offAt) return;
-    this.turningOff = true;
-    this.platform.log.info(`${name}: time is up, so the plugin is turning it off.`);
-    this.turnOff()
-      .catch(() => {
-        this.platform.log.warn(`${name}: could not turn it off when its time was up. Trying again soon.`);
-      })
-      .finally(() => (this.turningOff = false));
+  /** Its tile is gone. True if it still has to be turned off. */
+  retire(): boolean {
+    this.removed = true;
+    this.listed = false;
+    this.offTimer.hurry();
+    return this.ctx.offAt !== undefined;
   }
-  private turningOff = false;
 
   /** Fail a read rather than show old or invented data as if it were live. */
   protected assertCurrent(): void {
@@ -283,8 +300,12 @@ export abstract class BaseAccessory {
   ): Promise<void> {
     try {
       await target.set(value, send);
+      this.offTimer.keep();
     } catch (err: any) {
-      this.platform.log.error(`${label} failed:`, err.message);
+      if (err instanceof RefusedError) this.offTimer.cancelStart();
+      else this.offTimer.keep();
+      const level = this.offTimer.isRetrying ? 'debug' : 'error';
+      this.platform.log[level](`${label} failed:`, err.message);
       this.publish();
       throw this.noResponse();
     } finally {

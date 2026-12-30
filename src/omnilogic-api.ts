@@ -25,6 +25,7 @@ import {
   HaywardError,
   SignInError,
   explainConnectionError,
+  RefusedError,
   explainHttpStatus,
   retryAfterMs,
 } from './errors';
@@ -166,7 +167,7 @@ export class OmniLogicApi {
     const xml = await this.call('GetAlarmList', () => [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
       { name: 'Version', dataType: 'String', value: '0' },
-    ]);
+    ], undefined, false, false);
     const parameters = extractParameters(xml);
     const list = parameters.find((p) => p?.['@_name'] === 'List');
     if (list === undefined) {
@@ -280,7 +281,7 @@ export class OmniLogicApi {
     }
     if (status !== 0) {
       const reason = haywardMessage(parameters, this.secrets());
-      throw new Error(
+      throw new RefusedError(
         `The controller refused the command (status ${status}${reason && `: ${reason}`}).`,
       );
     }
@@ -295,9 +296,14 @@ export class OmniLogicApi {
     params: () => RequestParameter[],
     deadline = deadlineIn(READ_TIMEOUT_MS),
     isCommand = false,
+    // Without this, a refusal only means that this account may not ask.
+    canRenew = true,
   ): Promise<string> {
     const token = await before(deadline, () => this.session.getToken(isCommand));
     let { status, body, headers } = await this.post(name, params(), token, deadline);
+    if (!canRenew && (status === 401 || status === 403 || REFUSED_IN_REPLY.test(unescapeQuotes(body)))) {
+      throw new RefusedError(`Hayward refused ${name}.`);
+    }
     if (status === 401 || status === 403 || this.refusedInReply(status, body)) {
       this.log.debug(`OmniLogic: ${name} was refused, renewing the session.`);
       const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand));
@@ -314,7 +320,7 @@ export class OmniLogicApi {
   }
 
   private refusedInReply(status: number, body: string): boolean {
-    if (status !== 200 || !REFUSED_IN_REPLY.test(body.replace(/&(apos|#39);/g, "'"))) {
+    if (status !== 200 || !REFUSED_IN_REPLY.test(unescapeQuotes(body))) {
       return false;
     }
     if (Date.now() - this.lastRefusedInReply < REFUSED_IN_REPLY_GAP_MS) return false;
@@ -380,6 +386,10 @@ export class OmniLogicApi {
   private describe(xml: string): string {
     return maskSecrets(describeXml(xml), this.secrets());
   }
+}
+
+function unescapeQuotes(text: string): string {
+  return text.replace(/&(apos|#39);/g, "'");
 }
 
 function extractSafely(xml: string): any[] {

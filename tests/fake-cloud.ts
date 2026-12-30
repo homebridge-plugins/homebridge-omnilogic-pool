@@ -85,6 +85,7 @@ export class FakeCloud {
   extraStatus = '';
   alarms = 0;
   alarmsDown = false;
+  alarmsRefused = false;
   backyardState = '1';
   airTemp = '77';
   filterState: number | null = null;
@@ -191,6 +192,7 @@ export class FakeCloud {
         return ok(this.telemetryDown ? status(6) : this.telemetry());
     }
     if (name === 'GetAlarmList') {
+      if (this.alarmsRefused) return { status: 403, data: '' };
       if (this.alarmsDown) return ok(status(6));
       const item = '<Item><P name="BowID">1</P><P name="EquipmentID">2</P></Item>';
       return ok(`<Response><Parameters><Parameter name="Status">0</Parameter><Parameter name="List">${item.repeat(this.alarms)}</Parameter></Parameters></Response>`);

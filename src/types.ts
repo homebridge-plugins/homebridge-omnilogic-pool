@@ -72,6 +72,8 @@ export interface AccessoryContext {
   offAt?: number;
   /** The setpoint (°F) that Spa Ready already announced. */
   announcedF?: number;
+  /** Whether Pool Needs Attention is open, so a restart doesn't repeat it. */
+  alertOpen?: boolean;
   /** Set once limits and fire checks were made, so turning on is safe. */
   checked?: boolean;
   /** What the controller last said, for replies that leave it out. */
