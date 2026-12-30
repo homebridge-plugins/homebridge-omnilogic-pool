@@ -11,7 +11,7 @@ const PLAIN_SETTINGS = [
   'pollIntervalSeconds', 'temperatureUnits', 'maxPoolTemperature', 'maxSpaTemperature',
   'waterTemperatureSensors', 'exposeHeaters', 'exposePumps', 'exposeLights',
   'exposeRelays', 'exposeChlorinator', 'showAirTemperature', 'showFireFeatures',
-  'showSpaReady', 'showPoolAlert', 'debug', 'disableLogs',
+  'showSpaReady', 'showPoolAlert', 'pumpAlertHours', 'heaterAlertHours', 'showOfflineAlert', 'debug', 'disableLogs',
 ] as const;
 const LIST_SETTINGS = [
   'lightShows', 'hideEquipmentIds', 'pumpSliderEquipmentIds', 'notFireEquipmentIds', 'offTimers',

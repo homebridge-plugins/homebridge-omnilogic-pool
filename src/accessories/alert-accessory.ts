@@ -3,7 +3,7 @@ import { BaseAccessory } from './base-accessory';
 import { TelemetrySnapshot } from '../omnilogic-api';
 
 /** A contact sensor, because Apple Home can notify when one opens. */
-abstract class AlertAccessory extends BaseAccessory {
+export abstract class AlertAccessory extends BaseAccessory {
   private service!: Service;
   protected isOpen = false;
 

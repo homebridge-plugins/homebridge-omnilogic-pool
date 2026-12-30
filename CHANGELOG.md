@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Three alerts, each off until you choose it.** *Pump Stopped* opens when the
+  filter pump hasn't run for the hours you choose, *Heater Left On* when a
+  heater stays switched on for that long, and *Pool Offline* when the plugin has
+  had no pool status for 15 minutes. They only tell you, and never turn anything
+  on or off. Not yet tried on a real pool.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong)
+
 ## [1.2.0-beta.8] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

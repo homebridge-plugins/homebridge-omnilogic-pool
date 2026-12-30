@@ -41,6 +41,7 @@ import { F_MAX, F_MIN, fireReason, isServiced, usableRange } from './safety';
 import { spilloverPump } from './spillover';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
 import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
+import { HeaterAlertAccessory, OfflineAlertAccessory, PumpAlertAccessory } from './accessories/watch-accessory';
 import { isReportDue, markReportPrinted, saveReport, supportReport } from './support-report';
 import { version } from './version';
 
@@ -51,11 +52,11 @@ const ALARM_REFUSED_GAP_MS = 6 * 60 * 60_000;
 
 /** Tiles that only show something. Several can share one Equipment ID. */
 const SENSORS = new Set<AccessoryContext['kind']>([
-  'temperature', 'airTemperature', 'spaReady', 'poolAlert',
+  'temperature', 'airTemperature', 'spaReady', 'poolAlert', 'pumpAlert', 'heaterAlert', 'offlineAlert',
 ]);
 
 /** Equipment IDs to hide don't apply to these. */
-const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillover']);
+const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillover', 'pumpAlert', 'heaterAlert']);
 
 /** Not at every reading, which would wear out an SD card. */
 const REPORT_EVERY_MS = 60 * 60_000;
@@ -123,6 +124,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.notFireIds = new Set(this.config.notFireEquipmentIds);
     this.readOffTimers();
     this.pollSeconds = this.readPollSeconds();
+    for (const key of ['pumpAlertHours', 'heaterAlertHours'] as const) {
+      this.config[key] = this.readAlertHours(key);
+    }
     this.account = accountMark(String(config?.username ?? ''));
 
     if (!config?.username || !config?.password) {
@@ -338,6 +342,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private checkOffTimers(): void {
     for (const handler of this.handlers.values()) {
       handler.checkOffTimer();
+      handler.tick();
     }
     this.unregister(
       this.accessories.filter(
@@ -702,6 +707,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const sensors = cfg.waterTemperatureSensors ?? 'all';
 
     for (const bow of topology.bows) this.fillGaps(topology.mspSystemId, bow);
+    // A spa's own pump can rest for days. It only counts if there is no pool.
+    const filtered = topology.bows.filter((bow) => bow.filters.length);
+    const pools = filtered.filter((bow) => bow.type !== 'BOW_SPA');
+    const watchesPump = (bow: BodyOfWater) => (pools.length ? pools : filtered).includes(bow);
     for (const bow of topology.bows) {
       const add = (
         kind: AccessoryContext['kind'],
@@ -784,6 +793,13 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           { heaterIds: bow.heaters.map((h) => h.systemId) },
         );
       }
+      const alert = (kind: 'pumpAlert' | 'heaterAlert', what: string, alertHours: number | undefined, on: EquipmentRef[]) =>
+        add(kind, { systemId: bow.systemId, name: `${bow.name} ${what}` }, !!alertHours, '', {
+          alertHours,
+          watchedIds: on.map((e) => e.systemId),
+        });
+      if (bow.heaters.length) alert('heaterAlert', 'Heater Left On', cfg.heaterAlertHours, bow.heaters);
+      if (watchesPump(bow)) alert('pumpAlert', 'Pump Stopped', cfg.pumpAlertHours, bow.filters);
       if (cfg.spilloverIds?.includes(bow.systemId)) {
         const spillover = spilloverPump(topology, bow);
         if ('pump' in spillover) {
@@ -810,6 +826,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     found.push({
       ctx: { ...siteWide, kind: 'poolAlert', equipmentId: 0, name: 'Pool Needs Attention' },
       wanted: !!cfg.showPoolAlert,
+    });
+    found.push({
+      ctx: { ...siteWide, kind: 'offlineAlert', equipmentId: 0, name: 'Pool Offline' },
+      wanted: !!cfg.showOfflineAlert,
     });
     const air = topology.airSensor;
     if (air) {
@@ -962,6 +982,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           spillSettled: old.spillSettled,
           announcedF: old.announcedF,
           alertOpen: old.alertOpen,
+          watchSince: old.watchSince,
+          watchSeenAt: old.watchSeenAt,
           alertForService: old.alertForService,
         };
         existing.displayName = ctx.name;
@@ -1073,6 +1095,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         return !c.showSpaReady;
       case 'poolAlert':
         return !c.showPoolAlert;
+      case 'pumpAlert':
+        return !c.pumpAlertHours;
+      case 'heaterAlert':
+        return !c.heaterAlertHours;
+      case 'offlineAlert':
+        return !c.showOfflineAlert;
       default:
         return false;
     }
@@ -1120,6 +1148,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       case 'poolAlert':
         handler = new PoolAlertAccessory(this, accessory);
         break;
+      case 'pumpAlert':
+        handler = new PumpAlertAccessory(this, accessory);
+        break;
+      case 'heaterAlert':
+        handler = new HeaterAlertAccessory(this, accessory);
+        break;
+      case 'offlineAlert':
+        handler = new OfflineAlertAccessory(this, accessory);
+        break;
     }
     if (handler) {
       handler.init();
@@ -1136,6 +1173,17 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         this.log.debug('OmniLogic: status check failed:', err.message);
       });
     }, this.pollSeconds * 1000);
+  }
+
+  /** Undefined means no alert. */
+  private readAlertHours(key: 'pumpAlertHours' | 'heaterAlertHours'): number | undefined {
+    const raw: unknown = this.config[key];
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const hours = Number(raw);
+    if (typeof raw !== 'boolean' && hours >= 1 && hours <= 168) return hours;
+    const name = key === 'pumpAlertHours' ? 'Pump Stopped' : 'Heater Left On';
+    this.realLog.warn(`OmniLogic: no ${name} alert, because it needs 1 to 168 hours.`);
+    return undefined;
   }
 
   private readPollSeconds(): number {
