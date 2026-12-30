@@ -9,6 +9,9 @@ export const OMNILOGIC_REFRESH_URL =
   'https://services-gamma.haywardcloud.net/auth-service/v2/refresh';
 export const OMNILOGIC_APP_ID = 'tzwqg83jvkyurxblidnepmachs';
 
+/** Where a controller listens. An object, so that tests can move it. */
+export const CONTROLLER = { port: 10444 };
+
 export const DEFAULT_POLL_SECONDS = 30;
 export const MIN_POLL_SECONDS = 15;
 export const MAX_POLL_SECONDS = 600;
@@ -19,5 +22,7 @@ export const COMMAND_TIMEOUT_MS = 8_000;
 /** When to give up. Set `at` to 0 to stop anything not sent yet. */
 export interface Deadline {
   at: number;
+  /** Drops the request to Hayward that is under way. Only used with a home network. */
+  abort?: () => void;
 }
 export const deadlineIn = (ms: number): Deadline => ({ at: Date.now() + ms });

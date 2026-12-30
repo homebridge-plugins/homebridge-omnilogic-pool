@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.5] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
+### Added
+
+- **Keep control when the internet is down.** Add your controller's address, and
+  the plugin uses your home network while Hayward can't be reached. This is
+  optional: without the address, nothing changes. Not confirmed on a real
+  controller yet.
+  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md) (#64)
+
+### Fixed
+
+- The spillover timer also holds when a slow "on" reaches the controller after the
+  "off" that was sent behind it. (#59)
+
 ## [1.2.0-beta.4] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

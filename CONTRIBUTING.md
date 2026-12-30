@@ -31,16 +31,21 @@ src/
   index.ts             # Homebridge entry point
   platform.ts          # Finds equipment, keeps tiles, checks for changes
   omnilogic-api.ts     # Messages to and from Hayward
+  pool-api.ts          # What the tiles need, whichever way it is sent
+  local/               # The same over the home network, loaded only with an address
+  check-controller.ts  # The Check button on the settings page
   session.ts           # Signing in, and how often
   token-store.ts       # Saves the session (readable only by its owner)
   errors.ts            # Problems in plain words
   log-privacy.ts       # Decides what may appear in the log
+  status.ts            # Whether a status says on or off, and whether two agree
   safety.ts            # Heater and pump limits, fire features
   names.ts             # Gives new tiles distinct names
   light-shows.ts       # Which shows each light model has
   accessories/         # One file for each kind of tile
 tests/
   fake-cloud.ts        # The simulated controller
+  fake-controller.ts   # The same controller over the home network (UDP)
   harness.ts           # Runs the plugin on real Homebridge classes
   boot/                # Starts the packed plugin in real Homebridge
 scripts/               # What the publish workflow decides, such as whether to stop
@@ -98,3 +103,37 @@ The MSP and telemetry responses wrap the meaningful payload as a
 string-encoded XML fragment inside a `<Parameter dataType="XML">`
 element. The client handles both the inline-element and string-XML
 forms.
+
+### On the home network
+
+UDP port 10444, no login. There is no official description. `src/local` was
+written from three open-source readings of it:
+[python-omnilogic-local](https://github.com/cryptk/python-omnilogic-local)
+(Apache-2.0),
+[@rygine/omnilogic-local-sdk](https://www.npmjs.com/package/@rygine/omnilogic-local-sdk)
+(MIT) and
+[homebridge-omnilogic](https://www.npmjs.com/package/homebridge-omnilogic) (MIT).
+No code was copied. Where they differ, or say nothing:
+
+- **Repeats.** One sends a message again with the same number, another with a new
+  one. None shows that the controller ignores repeats. The plugin repeats the
+  same number, and only sends commands that set a state, never ones that toggle.
+- **Acknowledgements.** Two accept any reply with the same number. The plugin
+  takes type 1002 or 0 with that number. It proves that the message arrived,
+  nothing more.
+- **Parameter names** follow the Python project. The SDK uses other names for
+  some, and says that only their order seems to matter.
+- **The chlorinator** has a command of its own (`SetCHLOREnable`, type 121) in both
+  the Python project and the SDK. The Python project calls its second parameter
+  `Enabled` with the alias `Data`; the SDK calls it `data`. The plugin follows the
+  Python project, and only sends "off".
+- **Spillover** is `SetUISpilloverCmd`, type 311, in both, with `Speed` in the
+  Python project and `data` in the SDK. The SDK warns that a valve can be plumbed in
+  reverse. The plugin only sends speed 0.
+- **Pump states** 3, 4, 5, 6, 8 and 11 come from the Python project. The plugin takes
+  them for a pump that is stopping, cooling a heater down or kept on by the
+  controller, and doesn't repeat "off" then.
+- **These are guesses:** how long to wait before a message is sent again
+  (`RESEND_MS`), all other time limits, that message numbers start again after the
+  highest one, that an unchanged checksum means unchanged equipment, and that
+  Hayward and the controller report on, off and set temperatures alike.

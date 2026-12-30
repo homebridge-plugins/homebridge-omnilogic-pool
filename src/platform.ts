@@ -8,6 +8,7 @@ import {
 } from 'homebridge';
 
 import {
+  CONTROLLER,
   DEFAULT_POLL_SECONDS,
   MAX_POLL_SECONDS,
   MIN_POLL_SECONDS,
@@ -21,6 +22,8 @@ import {
   TelemetrySnapshot,
   BackyardTopology,
 } from './omnilogic-api';
+import type { HomeNetwork } from './local/home-network';
+import { ADDRESS_HINT, NotHereError, PoolApi, isAddress, readAddress } from './pool-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
 import { showsForLight, unavailableShows } from './light-shows';
@@ -33,7 +36,7 @@ import { TemperatureSensorAccessory } from './accessories/temperature-sensor-acc
 import { BaseAccessory } from './accessories/base-accessory';
 import { RefusedError, SignInError } from './errors';
 import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
-import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
+import { F_MAX, F_MIN, fireReason, isServiced, usableRange } from './safety';
 import { spilloverPump } from './spillover';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
 import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
@@ -60,7 +63,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly accessories: PlatformAccessory<AccessoryContext>[] = [];
   private readonly handlers = new Map<string, BaseAccessory>();
 
-  public readonly api: OmniLogicApi;
+  public readonly api: PoolApi;
+  /** Null without a controller address, and then nothing local is loaded. */
+  public readonly network: HomeNetwork | null = null;
   public readonly config: OmniLogicPlatformConfig;
   public readonly log: Logger;
   /** Also speaks when the owner has hidden the plugin's logs. */
@@ -118,13 +123,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
 
     const tokenStore = new TokenStore(hbApi.user.persistPath(), this.log);
-    this.api = new OmniLogicApi(
+    const cloud = new OmniLogicApi(
       config.username,
       config.password,
       this.log,
       !!config.debug,
       tokenStore,
     );
+    this.network = this.openHomeNetwork(cloud);
+    this.api = this.network ?? cloud;
 
     hbApi.on('didFinishLaunching', () => {
       this.discoverWithBackoff();
@@ -140,6 +147,46 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
       if (this.retryTimer) clearTimeout(this.retryTimer);
     });
+  }
+
+  /** Optional in every way: whatever goes wrong here, the cloud still works. */
+  private openHomeNetwork(cloud: OmniLogicApi): HomeNetwork | null {
+    const address = readAddress(this.config.controllerAddress);
+    if (address === null) return null;
+    if (!isAddress(address)) {
+      this.log.warn(
+        `OmniLogic: the controller address in your settings is not an IP address or host name, so the plugin only uses Hayward's cloud. ${ADDRESS_HINT}`,
+      );
+      return null;
+    }
+    try {
+      // Loaded only here, so nobody without an address runs any of it.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const local: typeof import('./local/home-network') = require('./local/home-network');
+      return new local.HomeNetwork({
+        cloud,
+        address,
+        port: CONTROLLER.port,
+        log: this.log,
+        debug: !!this.config.debug,
+        tiles: () => this.accessories.map((a) => a.context).filter((c) => this.isOwn(c)),
+        realLog: this.realLog,
+        onRead: () => {
+          const snap = this.network?.homeSnapshot;
+          if (snap) this.handlers.forEach((handler) => handler.confirm(snap));
+        },
+      });
+    } catch (err: any) {
+      this.log.warn(
+        `OmniLogic: the home network part of the plugin could not start (${err?.name}), so the plugin only uses Hayward's cloud.`,
+      );
+      return null;
+    }
+  }
+
+  /** A tile from this account. Older versions didn't say which. */
+  private isOwn(c: AccessoryContext | undefined): boolean {
+    return c?.mspSystemId !== undefined && (c.account === undefined || c.account === this.account);
   }
 
   configureAccessory(restored: PlatformAccessory): void {
@@ -176,9 +223,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   /** Whether the controller says it is in service or configuration mode. */
   isBeingServiced(): boolean {
-    const snap = this.latestTelemetry;
-    if (!snap) return false;
-    return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
+    return isServiced(this.latestTelemetry);
   }
 
   private unknownStates = 0;
@@ -250,7 +295,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   /** Ask for alarms now and then. A failure here never affects other tiles. */
   private async checkAlarms(): Promise<void> {
     if (!this.config.showPoolAlert || this.mspSystemId === null) return;
-    if (Date.now() < this.alarmsNotBefore) return;
+    // Going to the home network makes them unknown at once.
+    if (Date.now() < this.alarmsNotBefore && !this.network?.isHome) return;
     this.alarmsNotBefore = Date.now() + ALARM_GAP_MS;
     try {
       this.alarms.count = await this.api.getAlarmCount(this.mspSystemId);
@@ -259,13 +305,20 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.alarms.failing = false;
     } catch (err: any) {
       this.log.debug('OmniLogic: could not get the alarms.', err.message);
+      const isElsewhere = err instanceof NotHereError;
       const refused = err instanceof RefusedError;
       if (refused) this.alarmsNotBefore = Date.now() + ALARM_REFUSED_GAP_MS;
+      // Asking costs nothing then, so notice at once when Hayward is back.
+      else if (isElsewhere) this.alarmsNotBefore = 0;
       else if (Date.now() - this.alarmsKnownAt < ALARM_MAX_AGE_MS) return;
       this.alarms.count = undefined;
       if (!this.alarms.failing) {
         this.log.warn(
-          `OmniLogic: alarms are not being checked, because Hayward ${refused ? 'does not let this account see them' : 'has not sent them for an hour'}.`,
+          `OmniLogic: alarms are not being checked, because Hayward ${
+            refused
+              ? 'does not let this account see them'
+              : isElsewhere ? 'can\'t be reached and the home network does not have them' : 'has not sent them for an hour'
+          }.`,
         );
       }
       this.alarms.failing = true;
@@ -873,6 +926,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     for (const a of missing) {
       const handler = this.handlers.get(a.UUID);
       if (handler) handler.listed = false;
+      if (this.network && a.context && !a.context.unlisted) {
+        a.context.unlisted = true;
+        this.hbApi.updatePlatformAccessories([a]);
+      }
       this.log.warn(
         `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, ${
           a.context?.mspSystemId === this.mspSystemId

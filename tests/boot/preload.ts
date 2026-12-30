@@ -5,6 +5,7 @@ import net from 'node:net';
 import type { InternalAxiosRequestConfig } from 'axios';
 
 import { FakeCloud } from '../fake-cloud';
+import { FakeController } from '../fake-controller';
 
 // Loaded into Homebridge before anything else. Nothing gets out: requests are
 // answered by the simulated controller, or fail like a missing network.
@@ -63,6 +64,28 @@ dgram.Socket.prototype.send = function (this: dgram.Socket, ...args: any[]) {
   const done = args.at(-1);
   if (typeof done === 'function') process.nextTick(done, err);
 } as typeof realSend;
+
+const realUdpConnect = dgram.Socket.prototype.connect;
+dgram.Socket.prototype.connect = function (this: dgram.Socket, port: number, host: any, ...rest: any[]) {
+  if (isLocal(host)) {
+    say('udp to this computer');
+    return (realUdpConnect as any).call(this, port, host, ...rest);
+  }
+  const code = process.env.BOOT_UDP_ERROR;
+  const err = code ? Object.assign(new Error(`connect ${code}`), { code, syscall: 'connect' }) : refuse(host);
+  if (code) say(`udp refused with ${code}`);
+  // Node tells whoever passed a function, and only otherwise emits it.
+  const done = rest.at(-1);
+  process.nextTick(() => (typeof done === 'function' ? done(err) : this.emit('error', err)));
+} as typeof realUdpConnect;
+
+if (process.env.BOOT_CONTROLLER) {
+  // The address in the settings then leads to this one.
+  const { CONTROLLER } = createRequire(process.env.BOOT_PLUGIN!)('./dist/settings');
+  const controller = new FakeController(new FakeCloud());
+  void controller.open().then(() => (CONTROLLER.port = controller.port));
+  setInterval(() => controller.violations.splice(0).forEach((v) => say(`WRONG PACKET ${v}`)), 200).unref();
+}
 
 if (!offline) {
   // The copy of axios that the installed plugin uses.

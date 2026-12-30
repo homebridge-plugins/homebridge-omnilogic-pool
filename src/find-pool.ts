@@ -1,5 +1,5 @@
 import { Logger } from 'homebridge';
-import { HaywardError, SignInError } from './errors';
+import { HaywardError, SignInError, UnreadableError } from './errors';
 import { colorOf, showsForLight } from './light-shows';
 import { distinctNames } from './names';
 import { OmniLogicApi } from './omnilogic-api';
@@ -169,7 +169,7 @@ export class PoolFinder {
 
 function explain(err: unknown): string {
   // Other errors can hold part of Hayward's reply.
-  if (!(err instanceof HaywardError)) {
+  if (!(err instanceof HaywardError) || err instanceof UnreadableError) {
     return 'Hayward sent an answer this plugin does not understand. Try again later.';
   }
   return err.message.startsWith('Hayward rejected the login')

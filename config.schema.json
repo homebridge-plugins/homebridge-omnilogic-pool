@@ -3,7 +3,7 @@
   "pluginType": "platform",
   "singular": true,
   "customUi": true,
-  "headerDisplay": "Sign in with the email and password you use in the OmniLogic app. No controller IP address is needed. This is an unofficial plugin, not made or endorsed by Hayward.",
+  "headerDisplay": "Sign in with the email and password you use in the OmniLogic app. Nothing else is needed. This is an unofficial plugin, not made or endorsed by Hayward.",
   "footerDisplay": "For help, file an issue at https://github.com/kzaky/OmniLogic/issues.",
   "schema": {
     "type": "object",
@@ -280,6 +280,11 @@
         "type": "boolean",
         "default": false,
         "description": "Prints a short report in the Homebridge log at the next start, to paste into a bug report. It leaves out your login, address, names and IDs. To print another, turn this off, restart, then turn it on again."
+      },
+      "controllerAddress": {
+        "title": "Controller Address (Optional)",
+        "type": "string",
+        "description": "You can leave this empty. With your controller's IP address, such as 192.168.1.50, the plugin can use your home network when Hayward can't be reached. Keep the controller off guest networks, and never forward its port on your router. Not confirmed on a real controller yet."
       }
     }
   },
@@ -359,6 +364,15 @@
           "key": "lightShows",
           "type": "checkboxes"
         }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Home Network (Optional)",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "controllerAddress"
       ]
     },
     {

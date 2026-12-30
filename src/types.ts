@@ -32,6 +32,8 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   showPoolAlert?: boolean;
   /** Turn equipment off this long after Apple Home turned it on. */
   offTimers?: { equipmentId?: number; minutes?: number }[];
+  /** The controller on the home network, for when Hayward can't be reached. */
+  controllerAddress?: string;
   /** Print a report for a bug report once. */
   printSupportReport?: boolean;
   debug?: boolean;
@@ -84,6 +86,8 @@ export interface AccessoryContext {
   alertForService?: boolean;
   /** Set once limits and fire checks were made, so turning on is safe. */
   checked?: boolean;
+  /** The controller had stopped listing it, but its tile stays. */
+  unlisted?: boolean;
   /** What the controller last said, for replies that leave it out. */
   reported?: ReportedFacts;
   /** Which account it came from, as a hash. */

@@ -56,12 +56,21 @@ export abstract class BaseAccessory {
       );
     }
     this.onTelemetry(snap);
-    // Setting up a tile again shows it the same status twice.
-    const isOn = isNew ? this.reportsOn(snap) : undefined;
-    if (isOn !== undefined) this.offTimer.report(isOn);
+    // Hayward can send an old status, so it proves nothing while the controller
+    // itself can be asked. See HomeNetwork.
+    if (snap.fromHome || !this.platform.network?.isReliable) this.confirm(snap);
     if (isNew) this.onNewTelemetry(snap);
   }
   private lastSnap: TelemetrySnapshot | null = null;
+  private lastProof: TelemetrySnapshot | null = null;
+
+  /** Tell the off timer. Setting up a tile again shows it the same status twice. */
+  confirm(snap: TelemetrySnapshot): void {
+    if (snap === this.lastProof) return;
+    this.lastProof = snap;
+    const isOn = this.reportsOn(snap);
+    if (isOn !== undefined) this.offTimer.report(isOn);
+  }
 
   /** On or off if the controller clearly says so, else undefined. */
   protected reportsOn(_snap: TelemetrySnapshot): boolean | undefined {

@@ -372,8 +372,10 @@ export function collectTelemetryNodes(
   if (idAttr !== undefined) {
     const id = Number(idAttr);
     if (Number.isFinite(id)) {
+      // Merged in place: copying each time takes forever when all share one ID.
       const merged = byId.get(id);
-      byId.set(id, merged ? { ...merged, ...node } : node);
+      if (merged) Object.assign(merged, node);
+      else byId.set(id, { ...node });
     }
   }
   for (const v of Object.values(node)) {

@@ -1,3 +1,4 @@
+import { isLightOff } from '../status';
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
@@ -6,7 +7,6 @@ import { Deadline } from '../settings';
 import { Color, LightShow, closestColor, colorOf, showsForLight } from '../light-shows';
 
 /** lightState values that mean dark: off, powering off, cooldown. */
-const OFF_STATES = new Set([0, 1, 7]);
 const SHOW_SUBTYPE = 'show-';
 const NORMAL_SPEED = 4;
 const FULL_BRIGHTNESS = 4;
@@ -141,7 +141,7 @@ export class LightAccessory extends BaseAccessory {
     // off, so only the power state says whether it is on.
     const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
     if (!Number.isFinite(state)) return;
-    this.report(this.on, !OFF_STATES.has(state));
+    this.report(this.on, !isLightOff(state));
 
     const show = Number(node['@_currentShow'] ?? NaN);
     if (Number.isInteger(show)) this.report(this.show, show);
@@ -157,7 +157,7 @@ export class LightAccessory extends BaseAccessory {
   protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
     const node = this.telemetryNode(snap);
     const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
-    return Number.isFinite(state) ? !OFF_STATES.has(state) : undefined;
+    return Number.isFinite(state) ? !isLightOff(state) : undefined;
   }
 
   protected publish(): void {

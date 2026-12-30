@@ -24,10 +24,12 @@ import {
 import {
   HaywardError,
   SignInError,
+  UnreadableError,
   explainConnectionError,
   RefusedError,
   explainHttpStatus,
   retryAfterMs,
+  wasSent,
 } from './errors';
 import { RequestCheck, Session, refuseRequest } from './session';
 import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
@@ -39,6 +41,8 @@ export {
 } from './xml-utils';
 
 export interface TelemetrySnapshot {
+  /** Read from the controller itself, so it can't be an old copy. */
+  fromHome?: boolean;
   timestamp: number;
   byId: Map<number, any>;
   raw: any;
@@ -115,6 +119,8 @@ export class OmniLogicApi {
       );
       throw new SignInError(
         'This Hayward account has no pool controller. Check that the same login shows your pool in the OmniLogic app.',
+        undefined,
+        outageIn(xml),
       );
     }
     const ids = items
@@ -139,7 +145,9 @@ export class OmniLogicApi {
     const inner = extractEmbeddedPayload(xml, ['MSPConfig', 'Backyard']);
     if (!inner) {
       requireAccepted(xml, 'describe your pool');
-      throw new Error('Hayward sent a description of your pool that could not be read.');
+      throw new UnreadableError(
+        'Hayward sent a description of your pool that could not be read.', undefined, outageIn(xml),
+      );
     }
     const topology = buildTopology(mspSystemId, inner);
     if (topology.bows.length === 0) {
@@ -159,7 +167,7 @@ export class OmniLogicApi {
       parseXml(xml);
     const byId = statusById(inner);
     if (byId.size === 0) {
-      throw new Error('Hayward sent a status without any equipment in it.');
+      throw new UnreadableError('Hayward sent a status without any equipment in it.', undefined, outageIn(xml));
     }
     return { timestamp: Date.now(), byId, raw: inner };
   }
@@ -293,8 +301,10 @@ export class OmniLogicApi {
     if (status === null) {
       // An error page or empty body is not a yes. Claiming success here could
       // show a heater as off while it is still running.
-      throw new Error(
+      throw new UnreadableError(
         'Hayward did not confirm the command, so it may not have happened.',
+        undefined,
+        outageIn(xml),
       );
     }
     if (status !== 0) {
@@ -317,21 +327,26 @@ export class OmniLogicApi {
     // Without this, a refusal only means that this account may not ask.
     canRenew = true,
   ): Promise<string> {
-    const token = await before(deadline, () => this.session.getToken(isCommand));
+    const token = await before(deadline, () => this.session.getToken(isCommand), 'not sent');
     let { status, body, headers } = await this.post(name, params(), token, deadline);
     if (!canRenew && (status === 401 || status === 403 || REFUSED_IN_REPLY.test(unescapeQuotes(body)))) {
       throw new RefusedError(`Hayward refused ${name}.`);
     }
     if (status === 401 || status === 403 || this.refusedInReply(status, body)) {
       this.log.debug(`OmniLogic: ${name} was refused, renewing the session.`);
-      const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand));
+      const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand), 'not sent');
       ({ status, body, headers } = await this.post(name, params(), fresh, deadline));
     }
     if (status < 200 || status >= 300) {
       this.log.debug(
         `OmniLogic: ${name} got HTTP ${status}: ${this.describe(body).slice(0, 300)}`,
       );
-      throw new HaywardError(explainHttpStatus(status), retryAfterMs(headers));
+      throw new HaywardError(
+        explainHttpStatus(status),
+        retryAfterMs(headers),
+        status >= 500 ? 'maybe' : undefined,
+        retryAfterMs(headers) !== undefined,
+      );
     }
     if (!REFUSED_IN_REPLY.test(body)) this.session.confirm();
     return body;
@@ -369,6 +384,7 @@ export class OmniLogicApi {
     // axios's own timeout restarts with every byte, so a trickling reply
     // could outlast it. This one is the total.
     const abort = new AbortController();
+    deadline.abort = () => abort.abort();
     try {
       const resp = await before(deadline, () =>
         this.data.post('', body, { headers, signal: abort.signal }),
@@ -388,7 +404,7 @@ export class OmniLogicApi {
       if (err instanceof HaywardError) throw err;
       // No `cause`: the axios error carries the session token in its headers.
        
-      throw new HaywardError(explainConnectionError(err));
+      throw new HaywardError(explainConnectionError(err), undefined, wasSent(err));
     }
   }
 
@@ -405,6 +421,10 @@ export class OmniLogicApi {
     return maskSecrets(describeXml(xml), this.secrets());
   }
 }
+
+/** A page about maintenance also comes with a 200, and means that it is down. */
+const outageIn = (reply: string): 'maybe' | undefined =>
+  /(<|&lt;)(\w+:)?(Response|STATUS|Backyard|MSPConfig)\b/i.test(reply) ? undefined : 'maybe';
 
 function unescapeQuotes(text: string): string {
   return text.replace(/&(apos|#39);/g, "'");
@@ -425,10 +445,15 @@ function requireAccepted(xml: string, what: string): void {
 }
 
 /** Start `run` if there is time left, and stop waiting for it when there isn't. */
-async function before<T>(deadline: Deadline, run: () => Promise<T>): Promise<T> {
-  const late = () => new HaywardError('Hayward did not answer in time.');
+async function before<T>(
+  deadline: Deadline,
+  run: () => Promise<T>,
+  outage: 'not sent' | 'maybe' = 'maybe',
+): Promise<T> {
+  const late = (sent = outage) =>
+    new HaywardError('Hayward did not answer in time.', undefined, sent);
   const left = deadline.at - Date.now();
-  if (left <= 0) throw late();
+  if (left <= 0) throw late('not sent');
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([

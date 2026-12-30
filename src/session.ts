@@ -232,6 +232,9 @@ export class Session {
     this.waitReason = new SignInError(
       message ?? `Could not sign in. ${explainConnectionError(err)}`,
       wait,
+      // Without a session, the request it was for was never sent.
+      err && (!err.response || err.response.status >= 500) ? 'not sent' : undefined,
+      asked !== undefined,
     );
     throw this.waitReason;
   }

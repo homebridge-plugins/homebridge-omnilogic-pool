@@ -25,7 +25,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `platform-plugin` | Pass | `src/index.ts` registers a platform |
 | `starts-without-settings` | Pass | Boot test, with no entry and with an empty one |
 | `starts-with-settings` | Pass | Boot test, with a simulated controller |
-| `frees-port` | Pass | The plugin opens no port. Boot test restarts on the same one |
+| `frees-port` | Pass | The plugin listens on no fixed port. With a controller address, it opens a UDP socket for each exchange and closes it. Boot test restarts on the same one |
 | `clean-shutdown` | Pass | Boot test: nothing sent or logged after the stop, even with an answer or a retry pending |
 | `survives-network-failure` | Pass | Boot test, with no network |
 | `survives-wrong-settings` | Pass here | Boot test, with nine settings of the wrong kind. Up to 1.2.0-beta.2, a number instead of a list in *Hide Equipment IDs* stopped Homebridge |
@@ -48,7 +48,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `free-to-use` | Pass | No paid parts |
 | `source-public` | Pass | Public on GitHub |
 | `github-name` | Pass | Same name in `package.json` on GitHub and npm |
-| `github-version` | Pass | GitHub has 1.2.0-beta.4, npm's `latest` is 1.1.0 |
+| `github-version` | Pass | GitHub has 1.2.0-beta.5, npm's `latest` is 1.1.0 |
 | `github-releases` | Pass | Each version since 1.1.0 has one |
 | `readable-code` | Pass | Plain compiled TypeScript, not minified |
 | `licence` | Pass | Apache-2.0 |
@@ -60,7 +60,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `transport-keywords` | Pass here, open in 1.1.0 | `supports-hap` |
 | `not-deprecated` | Pass | npm |
 | `not-archived` | Pass | GitHub setting |
-| `recent-version` | Pass | 1.2.0-beta.4, 30 December 2026 |
+| `recent-version` | Pass | 1.2.0-beta.5, 30 December 2026 |
 | `no-critical-vulnerabilities` | Pass | `npm audit --omit=dev` finds none. CI checks it |
 | `no-high-vulnerabilities` | Pass | Same |
 | Friendly code review | Needs the owner | Ask Homebridge to look again after the next stable release |

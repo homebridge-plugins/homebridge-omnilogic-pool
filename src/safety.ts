@@ -41,3 +41,8 @@ export function usableRange(
 
 export const clamp = (n: number, range: Range): number =>
   Math.min(range.max, Math.max(range.min, n));
+
+/** Whether the controller says it is in service or configuration mode. */
+export function isServiced(status: { byId: Map<number, any> } | null): boolean {
+  return [2, 3, 4].includes(Number(status?.byId.get(0)?.['@_state']));
+}

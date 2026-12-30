@@ -6,8 +6,8 @@
 
 Turn on the spa light from your phone, ask Siri to warm the pool, or start the
 waterfall when guests arrive. If the OmniLogic app works for you, you have what
-you need: there is no controller IP address to find. It needs the internet,
-because it works through Hayward's cloud.
+you need. You don't have to look up your controller's address. It works
+through Hayward's cloud, so it needs the internet.
 
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=flat-square&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
@@ -22,8 +22,8 @@ because it works through Hayward's cloud.
 
 <!-- beta:start -->
 > **Some of this is only in the test version.** Light colors and brightness,
-> pump sliders, air temperature and the safety limits have been tested on a
-> simulated controller, not yet on real equipment. To try them, choose the
+> pump sliders, air temperature, control without the internet and the safety limits
+> have been tested on a simulated controller, not yet on real equipment. To try them, choose the
 > newest beta in step 2, then
 > [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
 <!-- beta:end -->
@@ -74,9 +74,10 @@ get a switch for each.
 
 ## Know before you rely on it
 
-- **It needs the internet.** Everything goes through Hayward's cloud. If you
-  want control without it,
-  [another plugin suits you better](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md).
+- **It uses Hayward's cloud, so it needs the internet.** If you add your
+  controller's address, it can
+  [use your home network in an outage](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md).
+  This is optional, and not confirmed on a real controller yet.
 - **When Hayward stops answering, tiles show No Response** after about two
   minutes, the next time Apple Home asks. Some screens can keep showing an
   older value, or a default such as "off".
@@ -127,6 +128,7 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `hideEquipmentIds` | `[]` | Equipment to hide. The ID of a pool or spa hides its water temperature |
 | `exposeLights` | `true` | Show lights |
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
+| `controllerAddress` | none | Optional. Your controller's address at home, for when Hayward can't be reached |
 | `pollIntervalSeconds` | `30` | Seconds between checks, from 15 to 600 |
 | `debug` | `false` | Log an outline of each message to and from Hayward |
 | `printSupportReport` | `false` | Print a report for a bug report in the log, once |
@@ -139,10 +141,12 @@ the plugin starts.
 
 - Homebridge stores your password in plain text in `config.json`, as it does for
   every plugin. Keep that file private.
-- The plugin talks only to Hayward, over HTTPS, and collects nothing.
+- The plugin talks to Hayward over HTTPS. If you add your controller's address, it
+  also talks to the controller on your home network, which isn't encrypted. It
+  collects nothing.
 - **Find my pool** signs in separately and only reads. It never changes your pool
   or the plugin's saved session.
-- Its log hides your login, address and site, and any value from Hayward it
+- Its log hides your login, address, controller address and site, and any value from Hayward it
   doesn't recognize. It does list your equipment by name and Equipment ID. Read
   a log before you post it.
 

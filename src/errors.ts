@@ -3,6 +3,13 @@ export class HaywardError extends Error {
   constructor(
     message: string,
     readonly retryInMs?: number,
+    /**
+     * Set when Hayward couldn't be reached or is broken, rather than saying no.
+     * 'maybe' means that the request can have arrived.
+     */
+    readonly outage?: 'not sent' | 'maybe',
+    /** Hayward itself asked for that wait; otherwise it is the plugin's own. */
+    readonly wasAsked = false,
   ) {
     super(message);
   }
@@ -11,8 +18,24 @@ export class HaywardError extends Error {
 /** The answer was a clear no, so nothing changed. */
 export class RefusedError extends HaywardError {}
 
+/** An answer came that makes no sense. With `outage`, it isn't even Hayward's kind. */
+export class UnreadableError extends HaywardError {}
+
 /** The account can't be used right now. Logged even with logs off. */
 export class SignInError extends HaywardError {}
+
+/** Failures where no connection was made, so nothing can have arrived. */
+const NEVER_CONNECTED = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED']);
+/** These can also end a connection that was already in use. */
+const MAYBE_CONNECTED = new Set(['ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EHOSTDOWN']);
+/** With several addresses to try, Node keeps one error for each. */
+const failedToConnect = (err: any): boolean =>
+  [err, ...(err.errors ?? []), err.cause, ...(err.cause?.errors ?? [])].some((e) => e?.syscall === 'connect');
+export const wasSent = (err: any): 'not sent' | 'maybe' =>
+  NEVER_CONNECTED.has(String(err?.code)) ||
+  (MAYBE_CONNECTED.has(String(err?.code)) && failedToConnect(err))
+    ? 'not sent'
+    : 'maybe';
 
 const MAX_RETRY_AFTER_MS = 60 * 60_000;
 

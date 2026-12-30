@@ -241,6 +241,26 @@ describe('the page server in the packed plugin', () => {
     assert.match(output(), /^(Incoming Request: \/find\n){4}$/);
   });
 
+  it('checks a controller address without repeating it, and never needs one', async () => {
+    const { child, next, output, ended } = open();
+    await next();
+    const messages: string[] = [];
+    for (const address of ['', '8.8.8.8', 'http://10.1.2.3']) {
+      child.send({ action: 'request', requestId: '1', path: '/check', body: { address, tiles: [] } });
+      const { payload } = await next();
+      messages.push(payload.data.message);
+    }
+    assert.match(messages[0], /leave it empty to use only Hayward/);
+    assert.match(messages[1], /not one on a home network/);
+    assert.match(messages[2], /not an IP address/);
+    assert.doesNotMatch(messages.join(), /8\.8|10\.1/);
+    child.send(ask({ username: 'me@example.com', password: 'pw' }));
+    assert.equal((await next()).payload.data.items.length, 17);
+    child.disconnect();
+    await ended;
+    assert.match(output(), /^(Incoming Request: \/check\n){3}Incoming Request: \/find\n$/);
+  });
+
   it('ends quietly when closed in the middle of a search', async () => {
     const { child, next, output, ended } = open();
     await next();

@@ -59,7 +59,7 @@ export function makePlatform(config = {}): OmniLogicPlatform {
     { platform: 'OmniLogicPool', username: 'me@example.com', password: 'pw', ...config },
     hb as any,
   );
-  const api = p.api as unknown as { session: { http: AxiosInstance }; data: AxiosInstance };
+  const api = (p.network?.cloud ?? p.api) as unknown as { session: { http: AxiosInstance }; data: AxiosInstance };
   const http = { auth: api.session.http, data: api.data };
   http.auth.defaults.adapter = (config) => cloud.answerSignIn(config);
   http.data.defaults.adapter = (config) => cloud.answer(config);

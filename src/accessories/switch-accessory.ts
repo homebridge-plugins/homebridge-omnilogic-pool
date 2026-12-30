@@ -4,26 +4,7 @@ import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 import { Deadline } from '../settings';
-
-const LEVELS = ['filterSpeed', 'speed', 'pumpState', 'valveActuatorState'];
-
-export function isEquipmentOn(node: any): boolean {
-  // 0 and 3 to 5 are kinds of off for a relay; 2 is on, waiting for the pump.
-  const relay = node['@_relayState'] ?? node['@_switchState'];
-  if (relay !== undefined) return [1, 2].includes(Number(relay));
-  // A relay that drives a valve is a relay in the config, but reports the last.
-  if (LEVELS.some((key) => Number(node[`@_${key}`]) > 0)) return true;
-  return /^(1|yes|true|on)$/i.test(String(node['@_enable'] ?? ''));
-}
-
-/** On or off if it clearly says so. A suspended pump comes back by itself. */
-export function saysOn(node: any): boolean | undefined {
-  if (!node || Number(node['@_filterState']) === 7) return undefined;
-  const relay = node['@_relayState'] ?? node['@_switchState'];
-  if (relay !== undefined && ![0, 1, 2].includes(Number(relay))) return undefined;
-  const says = [relay, ...LEVELS.map((key) => node[`@_${key}`]), node['@_enable']];
-  return says.some((v) => v !== undefined && v !== '') ? isEquipmentOn(node) : undefined;
-}
+import { isEquipmentOn, saysOn } from '../status';
 
 export function isPriming(node: any): boolean {
   return [2, 10].includes(Number(node['@_filterState']));
@@ -109,7 +90,12 @@ export class SwitchAccessory extends BaseAccessory {
       this.send(command, deadline),
       !on,
     );
-    if (!on) this.offTimer.offAccepted(starts);
+    if (!on) this.offAccepted(starts);
+  }
+
+  /** `starts` is -1 if an "on" was still on its way when "off" was sent. */
+  protected offAccepted(starts: number): void {
+    this.offTimer.offAccepted(starts);
   }
 
   protected send(command: number, deadline: Deadline): Promise<void> {
