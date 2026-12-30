@@ -10,4 +10,8 @@ export const OMNILOGIC_REFRESH_URL =
 export const OMNILOGIC_APP_ID = 'tzwqg83jvkyurxblidnepmachs';
 
 export const DEFAULT_POLL_SECONDS = 30;
-export const REQUEST_TIMEOUT_MS = 20_000;
+export const MIN_POLL_SECONDS = 15;
+export const MAX_POLL_SECONDS = 600;
+export const READ_TIMEOUT_MS = 20_000;
+/** HomeKit gives up after 9 seconds, including any time spent waiting. */
+export const COMMAND_TIMEOUT_MS = 8_000;

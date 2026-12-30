@@ -13,6 +13,14 @@ export interface CachedToken {
   v: 3;
 }
 
+/** The last rejected sign-in. The key is a salted hash, never the password. */
+export interface SignInHistory {
+  salt: string;
+  key: string;
+  count: number;
+  at: number;
+}
+
 const SKEW_MS = 5 * 60 * 1000;
 
 /**
@@ -28,12 +36,14 @@ const SKEW_MS = 5 * 60 * 1000;
  */
 export class TokenStore {
   private readonly filePath: string;
+  private readonly historyPath: string;
 
   constructor(
     storageDir: string,
     private readonly log: Logger,
   ) {
     this.filePath = path.join(storageDir, 'omnilogic-token.json');
+    this.historyPath = path.join(storageDir, 'omnilogic-signin.json');
   }
 
   async load(forUsername: string): Promise<CachedToken | null> {
@@ -69,7 +79,8 @@ export class TokenStore {
       return null;
     }
     if (parsed.expiresAt <= Date.now() + SKEW_MS) {
-      return null;
+      // Too old to use, but it can still be renewed without the password.
+      return parsed.refreshToken ? { ...parsed, token: '', expiresAt: 0 } : null;
     }
     return parsed;
   }
@@ -94,6 +105,35 @@ export class TokenStore {
         // ignore
       }
     }
+  }
+
+  /** Rejected passwords, so a restart doesn't start guessing again. */
+  async loadHistory(): Promise<SignInHistory | null> {
+    try {
+      const h = JSON.parse(await fs.readFile(this.historyPath, 'utf8'));
+      const valid =
+        typeof h?.salt === 'string' &&
+        typeof h.key === 'string' &&
+        Number.isInteger(h.count) &&
+        h.count > 0 &&
+        typeof h.at === 'number';
+      return valid ? h : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async saveHistory(history: SignInHistory): Promise<void> {
+    try {
+      await fs.mkdir(path.dirname(this.historyPath), { recursive: true });
+      await fs.writeFile(this.historyPath, JSON.stringify(history), { mode: 0o600 });
+    } catch (err: any) {
+      this.log.debug(`TokenStore: history not saved (${err?.code ?? 'unknown'}).`);
+    }
+  }
+
+  async clearHistory(): Promise<void> {
+    await fs.rm(this.historyPath, { force: true }).catch(() => undefined);
   }
 
   async clear(): Promise<void> {

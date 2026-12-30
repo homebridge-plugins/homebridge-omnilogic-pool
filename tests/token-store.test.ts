@@ -64,12 +64,15 @@ describe('TokenStore', () => {
     assert.equal(loaded, null);
   });
 
-  it('rejects an expired token (with 5min skew window)', async () => {
+  it('keeps only the refresh token of an expired session', async () => {
     const store = new TokenStore(tmpDir, silentLog);
     // Within the skew window — still treated as expired.
     await store.save(makeToken({ expiresAt: Date.now() + 60_000 }));
     const loaded = await store.load('me@example.com');
-    assert.equal(loaded, null);
+    assert.deepEqual([loaded?.token, loaded?.refreshToken], ['', 'rtok-xyz']);
+
+    await store.save(makeToken({ expiresAt: Date.now() + 60_000, refreshToken: null }));
+    assert.equal(await store.load('me@example.com'), null);
   });
 
   it('returns null for a missing file', async () => {

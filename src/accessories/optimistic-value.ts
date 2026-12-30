@@ -12,6 +12,8 @@ export const HOLD_MS = 30_000;
 export class OptimisticValue<T> {
   private reported: T;
   private pending: { value: T; until: number } | null = null;
+  /** Whether the controller has ever reported it; if not, it's a guess. */
+  known = false;
 
   constructor(initial: T) {
     this.reported = initial;
@@ -21,14 +23,20 @@ export class OptimisticValue<T> {
     return this.pending ? this.pending.value : this.reported;
   }
 
-  report(value: T): void {
+  /** True just after the owner changed it. */
+  get isHeld(): boolean {
+    return this.pending !== null && Date.now() < this.pending.until;
+  }
+
+  /** Returns true if the controller didn't keep a change it had accepted. */
+  report(value: T): boolean {
     this.reported = value;
-    if (!this.pending) return;
-    const inFlight = this.pending.until === Infinity;
-    if (inFlight) return;
-    if (value === this.pending.value || Date.now() >= this.pending.until) {
-      this.pending = null;
-    }
+    this.known = true;
+    if (!this.pending || this.pending.until === Infinity) return false;
+    const agrees = value === this.pending.value;
+    if (!agrees && Date.now() < this.pending.until) return false;
+    this.pending = null;
+    return !agrees;
   }
 
   /** Apply `value` now, run the SET, and fall back to telemetry if it fails. */

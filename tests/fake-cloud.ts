@@ -1,3 +1,5 @@
+import type { InternalAxiosRequestConfig } from 'axios';
+
 /**
  * A strict stand-in for Hayward's cloud: it refuses anything the published
  * clients wouldn't send. Agreeing with them is not proof of what a real
@@ -78,12 +80,26 @@ export class FakeCloud {
   setStatus = 0;
   setReply: string | null = null;
   relayNode = '';
+  backyardState = '1';
+  airTemp = '77';
+  filterState: number | null = null;
   telemetryDown = false;
   /** Replies to give, once each, before answering normally. */
   faults: Reply[] = [];
   loginStatus = 200;
   loginError: string | null = null;
   token = 't';
+  /** Which token requests must carry; others get a 401. Off when null. */
+  validToken: string | null = null;
+  refreshStatus = 400;
+  retryAfter: string | null = null;
+  passwordLogins = 0;
+  refreshes = 0;
+  sites = [9];
+  /** How long each kind of request takes, in fake milliseconds. */
+  delay: (name: string) => number = () => 0;
+  inFlight = 0;
+  mostInFlight = 0;
   sent: { name: string; params: Record<string, string> }[] = [];
   reads: string[] = [];
   /** Broken rules. The tests fail if there are any. */
@@ -91,13 +107,59 @@ export class FakeCloud {
 
   telemetry(): string {
     const s = this.state;
-    return `<STATUS version="1.11"><Backyard systemId="0" airTemp="77" state="1"/>
+    return `<STATUS version="1.11"><Backyard systemId="0" airTemp="${this.airTemp}" state="${this.backyardState}"/>
       <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
-      <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
+      <Filter systemId="2" filterState="${this.filterState ?? (s.filterSpeed ? 1 : 0)}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
       <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
+  }
+
+  async answerSignIn(config: InternalAxiosRequestConfig): Promise<any> {
+    const fail = (status: number) => {
+      throw Object.assign(new Error('pw'), {
+        response: { status, headers: this.retryAfter ? { 'retry-after': this.retryAfter } : {} },
+        config,
+      });
+    };
+    const body = JSON.parse(config.data);
+    if (body.password === undefined) {
+      this.refreshes += 1;
+      if (this.refreshStatus !== 200) fail(this.refreshStatus);
+    } else {
+      this.passwordLogins += 1;
+      if (this.loginError) throw Object.assign(new Error('pw'), { code: this.loginError, config });
+      if (this.loginStatus !== 200) fail(this.loginStatus);
+    }
+    if (this.validToken) this.token = this.validToken;
+    return {
+      data: { token: this.token, refreshToken: 'r', userID: 424242 },
+      status: 200, statusText: '', headers: {}, config,
+    };
+  }
+
+  async answer(config: InternalAxiosRequestConfig): Promise<any> {
+    const name = /<Name>(\w+)<\/Name>/.exec(config.data)![1];
+    this.inFlight += 1;
+    this.mostInFlight = Math.max(this.mostInFlight, this.inFlight);
+    try {
+      const wait = this.delay(name);
+      if (this.validToken && config.headers.Token !== this.validToken) {
+        return { status: 401, data: '', statusText: '', headers: {}, config };
+      }
+      const reply = this.handle(config.data, config.headers);
+      if (wait) {
+        await new Promise<void>((resolve, reject) => {
+          setTimeout(resolve, wait);
+          config.signal?.addEventListener?.('abort', () => reject(new Error('aborted')));
+        });
+      }
+      const headers = this.retryAfter ? { 'retry-after': this.retryAfter } : {};
+      return { ...reply, statusText: '', headers, config };
+    } finally {
+      this.inFlight -= 1;
+    }
   }
 
   handle(xml: string, headers: Record<string, unknown>): Reply {
@@ -115,7 +177,9 @@ export class FakeCloud {
     if (name.startsWith('Get')) this.reads.push(name);
     switch (name) {
       case 'GetSiteList':
-        return ok('<Response><Item><P name="MspSystemID">9</P><P name="BackyardName">Home</P></Item></Response>');
+        return ok(
+          `<Response>${this.sites.map((n) => `<Item><P name="MspSystemID">${n}</P><P name="BackyardName">Home</P></Item>`).join('')}</Response>`,
+        );
       case 'GetMspConfigFile':
         return ok(this.msp);
       case 'GetTelemetryData':

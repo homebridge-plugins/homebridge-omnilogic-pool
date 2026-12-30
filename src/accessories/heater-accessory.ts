@@ -29,7 +29,7 @@ export class HeaterAccessory extends BaseAccessory {
         ],
       })
       .onGet(() =>
-        this.enabled.value
+        this.readValue(this.enabled)
           ? this.platform.Characteristic.TargetHeatingCoolingState.HEAT
           : this.platform.Characteristic.TargetHeatingCoolingState.OFF,
       )
@@ -42,7 +42,12 @@ export class HeaterAccessory extends BaseAccessory {
           this.platform.Characteristic.CurrentHeatingCoolingState.OFF,
           this.platform.Characteristic.CurrentHeatingCoolingState.HEAT,
         ],
-      });
+      })
+      .onGet(() =>
+        this.readValue(this.enabled)
+          ? this.platform.Characteristic.CurrentHeatingCoolingState.HEAT
+          : this.platform.Characteristic.CurrentHeatingCoolingState.OFF,
+      );
 
     const minC = this.fToC(this.limitsF.min);
     const maxC = this.fToC(this.limitsF.max);
@@ -50,15 +55,20 @@ export class HeaterAccessory extends BaseAccessory {
       this.platform.Characteristic.TargetTemperature,
     );
     // A tile restored from an older version may hold a value outside the range.
-    target.value = this.shownTarget();
+    target.value = clamp(Number(target.value) || minC, { min: minC, max: maxC });
     target
       .setProps({ minValue: minC, maxValue: maxC, minStep: 0.5 })
-      .onGet(() => this.shownTarget())
+      .onGet(() => this.inRange(this.readValue(this.targetTempC)))
       .onSet(this.handleTargetTempSet.bind(this));
 
     this.service
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
-      .onGet(() => this.accessory.context.lastTempC ?? 20);
+      .onGet(() => {
+        this.assertCurrent();
+        const tempC = this.ctx.lastTempC;
+        if (tempC === undefined) throw this.noResponse();
+        return tempC;
+      });
 
     const wantsF = (this.platform.config.temperatureUnits ?? 'F') === 'F';
     this.service.setCharacteristic(
@@ -95,9 +105,9 @@ export class HeaterAccessory extends BaseAccessory {
     }
     if (Number.isFinite(setpointF) && setpointF > 0) {
       this.reportedF = setpointF;
-      this.targetTempC.report(this.fToC(setpointF));
+      this.report(this.targetTempC, this.fToC(setpointF));
     }
-    if (node) this.enabled.report(enabled);
+    if (node) this.report(this.enabled, enabled);
     this.publish();
   }
 
@@ -110,10 +120,13 @@ export class HeaterAccessory extends BaseAccessory {
         currentTempC,
       );
     }
-    this.service.updateCharacteristic(
-      this.platform.Characteristic.TargetTemperature,
-      this.shownTarget(),
-    );
+    if (this.targetTempC.known || this.targetTempC.isHeld) {
+      this.service.updateCharacteristic(
+        this.platform.Characteristic.TargetTemperature,
+        this.inRange(this.targetTempC.value),
+      );
+    }
+    if (!this.enabled.known && !this.enabled.isHeld) return;
     this.service.updateCharacteristic(
       this.platform.Characteristic.CurrentHeatingCoolingState,
       enabled
@@ -132,7 +145,14 @@ export class HeaterAccessory extends BaseAccessory {
     const want =
       value === this.platform.Characteristic.TargetHeatingCoolingState.HEAT;
     const { mspSystemId, bowId, equipmentId, name } = this.ctx;
-    await this.runApiSet(name, this.enabled, want, async () => {
+    if (want) {
+      this.requireReady();
+      const { maxPoolTemperature, maxSpaTemperature } = this.platform.config;
+      if (this.reportedF === null && (maxPoolTemperature ?? maxSpaTemperature) != null) {
+        this.refuse('The controller has not said what temperature it is set to, and it may be above your maximum.');
+      }
+    }
+    await this.runApiSet(name, this.enabled, want, async (deadline) => {
       if (want && this.reportedF !== null && this.reportedF > this.limitsF.max) {
         // Otherwise turning it on would heat past the owner's limit.
         await this.platform.api.setHeaterSetpoint(
@@ -140,31 +160,40 @@ export class HeaterAccessory extends BaseAccessory {
           bowId,
           equipmentId,
           this.limitsF.max,
+          deadline,
         );
         this.reportedF = this.limitsF.max;
       }
-      await this.platform.api.setHeaterEnable(mspSystemId, bowId, equipmentId, want);
+      await this.platform.api.setHeaterEnable(
+        mspSystemId,
+        bowId,
+        equipmentId,
+        want,
+        deadline,
+      );
     });
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {
+    this.requireReady();
     const tempF = clamp(this.cToF(Number(value)), this.limitsF);
     // Store it the way telemetry will report it back, so the two can match.
     const tempC = this.fToC(tempF);
-    await this.runApiSet(this.ctx.name, this.targetTempC, tempC, async () => {
+    await this.runApiSet(this.ctx.name, this.targetTempC, tempC, async (deadline) => {
       await this.platform.api.setHeaterSetpoint(
         this.ctx.mspSystemId,
         this.ctx.bowId,
         this.ctx.equipmentId,
         tempF,
+        deadline,
       );
       this.reportedF = tempF;
     });
   }
 
   /** HomeKit rejects a value outside the range it was given. */
-  private shownTarget(): number {
-    return clamp(this.targetTempC.value, {
+  private inRange(tempC: number): number {
+    return clamp(tempC, {
       min: this.fToC(this.limitsF.min),
       max: this.fToC(this.limitsF.max),
     });

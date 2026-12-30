@@ -1,0 +1,135 @@
+import { CharacteristicValue, Service } from 'homebridge';
+import { BaseAccessory } from './base-accessory';
+import { OptimisticValue } from './optimistic-value';
+import { isEquipmentOn, isPriming, pumpSpeedToUse } from './switch-accessory';
+import { TelemetrySnapshot } from '../omnilogic-api';
+import { clamp } from '../safety';
+
+/** Wait this long for the finger to stop moving before sending a speed. */
+const SETTLE_MS = 400;
+
+/**
+ * A variable-speed pump with a speed slider. Apple Home has no pump with a
+ * slider, so it's a fan there; that's why owners choose it for each pump.
+ */
+export class PumpSliderAccessory extends BaseAccessory {
+  private service!: Service;
+  private readonly on = new OptimisticValue(false);
+  private readonly speed = new OptimisticValue(100);
+  private priming = false;
+  /** The speed to send next, or null if an "off" came after it. */
+  private wanted: number | null = null;
+  private nextSend: Promise<void> | null = null;
+
+  protected setup(): void {
+    const { Service: S, Characteristic: C } = this.platform;
+    const oldSwitch = this.accessory.getService(S.Switch);
+    if (oldSwitch) this.accessory.removeService(oldSwitch);
+    this.service = this.getOrAddService(S.Fan);
+    this.service.setCharacteristic(C.Name, this.ctx.name);
+    this.service
+      .getCharacteristic(C.On)
+      .onGet(() => this.readValue(this.on))
+      .onSet((v) => this.setPower(v));
+    this.service
+      .getCharacteristic(C.RotationSpeed)
+      .onGet(() => this.readValue(this.speed))
+      .onSet((v) => this.setSpeed(v));
+  }
+
+  onTelemetry(snap: TelemetrySnapshot): void {
+    const node = this.telemetryNode(snap);
+    if (!node) return;
+    this.priming = isPriming(node);
+    this.report(this.on, isEquipmentOn(node));
+    const speed = pumpSpeedToUse(node);
+    if (speed !== undefined) this.report(this.speed, speed);
+    this.publish();
+  }
+
+  protected publish(): void {
+    const { Characteristic: C } = this.platform;
+    if (this.on.known || this.on.isHeld) {
+      this.service.updateCharacteristic(C.On, this.on.value);
+    }
+    if (this.speed.known || this.speed.isHeld) {
+      this.service.updateCharacteristic(C.RotationSpeed, this.speed.value);
+    }
+  }
+
+  private async setPower(value: CharacteristicValue): Promise<void> {
+    if (!value) return this.turnOff();
+    this.requireReady();
+    // Dragging the slider also says "on"; let the speed it sets win.
+    if (this.wanted === null && !this.speed.known) {
+      this.refuse('The controller has not reported its speed yet.');
+    }
+    const speed = this.wanted ?? this.allowed(this.speed.value);
+    await this.applySet(this.ctx.name, this.on, true, () => this.queue(speed));
+    this.publish();
+  }
+
+  private async setSpeed(value: CharacteristicValue): Promise<void> {
+    if (Number(value) <= 0) return this.turnOff();
+    this.requireReady();
+    if (this.priming) {
+      this.refuse('The pump is priming, and the controller sets its speed until that is done.');
+    }
+    const speed = this.allowed(Number(value));
+    await Promise.all([
+      this.applySet(`${this.ctx.name} speed`, this.speed, speed, () => this.queue(speed)),
+      this.on.set(true, () => this.queue(speed)),
+    ]);
+    this.publish();
+  }
+
+  /** Never waits, and cancels a speed that hasn't been sent yet. */
+  private async turnOff(): Promise<void> {
+    this.wanted = null;
+    await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
+      this.send(0, deadline),
+    );
+    this.publish();
+  }
+
+  private allowed(percent: number): number {
+    const max = this.ctx.max ?? 100;
+    let min = this.ctx.min ?? 1;
+    const heating = (this.ctx.heaterIds ?? []).some((id) => {
+      const enable = this.platform.latestTelemetry?.byId.get(id)?.['@_enable'];
+      return /^(yes|true|1)$/i.test(String(enable));
+    });
+    if (heating && this.ctx.heaterMinSpeed && this.ctx.heaterMinSpeed > min) {
+      min = Math.min(this.ctx.heaterMinSpeed, max);
+      if (percent < min) {
+        this.platform.log.info(
+          `${this.ctx.name}: kept at ${min}%, the slowest your heater can run at. Turn the heater off first to go slower.`,
+        );
+      }
+    }
+    return Math.round(clamp(percent, { min, max }));
+  }
+
+  private queue(speed: number): Promise<void> {
+    this.wanted = speed;
+    this.nextSend ??= new Promise((resolve) => setTimeout(resolve, SETTLE_MS)).then(() => {
+      this.nextSend = null;
+      const next = this.wanted;
+      this.wanted = null;
+      if (next === null) return;
+      return this.runSet((deadline) => this.send(next, deadline));
+    });
+    return this.nextSend;
+  }
+
+  private send(percent: number, deadline: number): Promise<void> {
+    const { mspSystemId, bowId, equipmentId } = this.ctx;
+    return this.platform.api.setEquipmentState(
+      mspSystemId,
+      bowId,
+      equipmentId,
+      percent,
+      deadline,
+    );
+  }
+}

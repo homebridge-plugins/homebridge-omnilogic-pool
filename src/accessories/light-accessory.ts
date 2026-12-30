@@ -44,13 +44,13 @@ export class LightAccessory extends BaseAccessory {
     this.service.setCharacteristic(C.Name, this.ctx.name);
     this.service
       .getCharacteristic(C.On)
-      .onGet(() => this.on.value)
+      .onGet(() => this.readValue(this.on))
       .onSet((v) => this.setPower(v));
 
     if (this.ctx.lightV2) {
       this.service
         .getCharacteristic(C.Brightness)
-        .onGet(() => toPercent(this.brightness.value))
+        .onGet(() => toPercent(this.readValue(this.brightness)))
         .onSet((v) => this.setBrightness(v));
     } else if (this.service.testCharacteristic(C.Brightness)) {
       this.service.removeCharacteristic(
@@ -74,6 +74,7 @@ export class LightAccessory extends BaseAccessory {
       }
     }
 
+    this.showSwitches.length = 0;
     for (const show of shows) {
       const subtype = SHOW_SUBTYPE + show.id;
       let service = this.accessory.getServiceById(S.Switch, subtype);
@@ -85,7 +86,7 @@ export class LightAccessory extends BaseAccessory {
       }
       service
         .getCharacteristic(C.On)
-        .onGet(() => this.isPlaying(show))
+        .onGet(() => this.readValue(this.on) && this.isPlaying(show))
         .onSet((v) => this.setShow(show, v));
       this.showSwitches.push({ show, service });
     }
@@ -97,21 +98,22 @@ export class LightAccessory extends BaseAccessory {
     // off, so only the power state says whether it is on.
     const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
     if (!Number.isFinite(state)) return;
-    this.on.report(!OFF_STATES.has(state));
+    this.report(this.on, !OFF_STATES.has(state));
 
     const show = Number(node['@_currentShow'] ?? NaN);
-    if (Number.isInteger(show)) this.show.report(show);
+    if (Number.isInteger(show)) this.report(this.show, show);
     const speed = Number(node['@_speed'] ?? NaN);
     if (Number.isInteger(speed)) this.speed = speed;
     const level = Number(node['@_brightness'] ?? NaN);
     if (Number.isInteger(level) && level >= 0 && level <= FULL_BRIGHTNESS) {
-      this.brightness.report(level);
+      this.report(this.brightness, level);
     }
     this.publish();
   }
 
   protected publish(): void {
     const { Characteristic: C } = this.platform;
+    if (!this.on.known && !this.on.isHeld) return;
     this.service.updateCharacteristic(C.On, this.on.value);
     if (this.ctx.lightV2) {
       this.service.updateCharacteristic(
@@ -130,7 +132,8 @@ export class LightAccessory extends BaseAccessory {
 
   private async setPower(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    await this.applySet(`${this.ctx.name} set`, this.on, on, () =>
+    if (on) this.requireInService();
+    await this.applySet(this.ctx.name, this.on, on, () =>
       this.request({ on }),
     );
     this.publish();
@@ -139,6 +142,7 @@ export class LightAccessory extends BaseAccessory {
   private async setBrightness(value: CharacteristicValue): Promise<void> {
     // HomeKit turns the light off separately; there is no 0% level.
     if (Number(value) <= 0) return;
+    this.requireInService();
     const brightness = toLevel(Number(value));
     await this.applySet(
       `${this.ctx.name} brightness`,
@@ -154,6 +158,7 @@ export class LightAccessory extends BaseAccessory {
     value: CharacteristicValue,
   ): Promise<void> {
     if (value) {
+      this.requireInService();
       const change = { on: true, show: show.id };
       const label = `${this.ctx.name} show "${show.name}"`;
       await Promise.all([
@@ -174,17 +179,17 @@ export class LightAccessory extends BaseAccessory {
    */
   private request(change: LightChange): Promise<void> {
     Object.assign(this.waiting, change);
-    this.nextSend ??= this.runSet(async () => {
+    this.nextSend ??= this.runSet(async (deadline) => {
       await new Promise((resolve) => setImmediate(resolve));
       const next = this.waiting;
       this.waiting = {};
       this.nextSend = null;
-      await this.send(next);
+      await this.send(next, deadline);
     });
     return this.nextSend;
   }
 
-  private async send(change: LightChange): Promise<void> {
+  private async send(change: LightChange, deadline: number): Promise<void> {
     const { mspSystemId, bowId, equipmentId } = this.ctx;
     const picksLook =
       change.show !== undefined || change.brightness !== undefined;
@@ -194,20 +199,21 @@ export class LightAccessory extends BaseAccessory {
         bowId,
         equipmentId,
         change.on ? 1 : 0,
+        deadline,
       );
       return;
     }
     const show = change.show ?? this.show.value;
     if (show === null) {
       // Guessing would switch the light to some other show.
-      throw new Error('the controller has not reported the current show yet');
+      throw new Error('The controller has not reported the current show yet');
     }
     await this.platform.api.setLightShow(mspSystemId, bowId, equipmentId, {
       show,
       speed: this.speed,
       brightness: change.brightness ?? this.brightness.value,
       v2: !!this.ctx.lightV2,
-    });
+    }, deadline);
   }
 }
 

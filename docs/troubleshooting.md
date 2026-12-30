@@ -1,0 +1,58 @@
+# Troubleshooting
+
+Start with the Homebridge log. In Homebridge, open the plugin's menu and choose
+**Plugin Logs**. The plugin says what went wrong and what to do.
+
+| What you see | What to do |
+| --- | --- |
+| `enter your OmniLogic email and password` | Fill in both in the plugin's settings, then restart Homebridge |
+| `Hayward rejected the login` | Sign in to the OmniLogic app to check your email and password, then correct them in the plugin's settings and restart. The plugin waits between tries so Hayward doesn't lock your account; a changed password is tried at once |
+| `has no pool controller` | Use the login that shows your pool in the OmniLogic app |
+| `could not look up Hayward's address` | Check the internet connection of the computer running Homebridge |
+| `did not answer in time`, or `HTTP 5xx` | Hayward's service is slow or down. Check whether its app works. The plugin keeps trying by itself |
+| `The controller refused the command` | The equipment is busy or unavailable. Try it in the OmniLogic app |
+| `in service or configuration mode` | Someone may be working on the equipment. When they're done, end that mode at the controller |
+| `a check every ... seconds isn't possible` | Choose 15 to 600 seconds |
+
+## The log looks fine, but nothing is in Apple Home
+
+If the plugin runs in a child bridge, that bridge needs to be added once: open
+the plugin's menu in Homebridge, show the child bridge's QR code and scan it
+with the Home app.
+
+## Tiles show No Response
+
+The plugin hasn't heard from your controller for about two minutes. It recovers
+by itself when Hayward does. If Hayward's app works and the tiles don't recover
+in ten minutes, please
+[report it](https://github.com/kzaky/OmniLogic/issues/new/choose).
+
+## A tile flips back after I tap it
+
+The controller accepted the change and then reported something else. A schedule,
+freeze protection or a heater cooling down can keep equipment running. Check
+the OmniLogic app.
+
+## Equipment is missing
+
+- The log lists everything the controller reports, with its Equipment ID, and
+  names equipment the plugin can't control yet.
+- Fire features are left out on purpose. See
+  [Heat, pumps and fire](../README.md#heat-pumps-and-fire).
+
+## I removed equipment, but its tile is still there
+
+The plugin keeps a tile when equipment goes missing, because removing it would
+also delete its room and automations. If it's gone for good, add its Equipment
+ID to **Hide Equipment IDs** and restart.
+
+## One clear pool temperature
+
+Apple Home combines every temperature in a room into a range such as 68–102°.
+Set **Water Temperature Sensors** to *Pool only*, then move *Pool Water
+Temperature* to a room of its own. Heaters count too, so leave them elsewhere.
+
+## Going back to an older version
+
+Choose it under **Manage Version**. Go back to 1.1.0, not 1.0.4: in 1.0.4,
+heater tiles get stuck, and turning a light off can start a light show.

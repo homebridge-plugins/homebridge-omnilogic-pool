@@ -1,93 +1,18 @@
-import { afterEach, beforeEach, describe, it, mock } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import * as path from 'node:path';
-import type { AxiosInstance } from 'axios';
-import type { CharacteristicValue, PlatformAccessory } from 'homebridge';
-import { HomebridgeAPI } from 'homebridge/lib/api';
-import { User } from 'homebridge/lib/user';
+import type { PlatformAccessory } from 'homebridge';
 
 import { HOLD_MS } from '../src/accessories/optimistic-value';
 import { ALL_SHOW_NAMES } from '../src/light-shows';
-import { OmniLogicPlatform } from '../src/platform';
-import { AccessoryContext } from '../src/types';
-import { FakeCloud, MSP, status } from './fake-cloud';
 import { describeXml } from '../src/log-privacy';
-
-// The whole plugin on real Homebridge/HAP classes; only the HTTP layer is fake.
-
-const storage = mkdtempSync(path.join(tmpdir(), 'omnilogic-hb-'));
-User.setStoragePath(storage);
-process.on('exit', () => rmSync(storage, { recursive: true, force: true }));
-
-let cloud: FakeCloud;
-let hb: HomebridgeAPI;
-let platform: OmniLogicPlatform;
-let logs: string[];
-
-function makePlatform(config = {}): OmniLogicPlatform {
-  const log = Object.fromEntries(
-    ['info', 'warn', 'error', 'debug'].map((level) => [
-      level,
-      (...a: unknown[]) => logs.push(`${level}: ${a.join(' ')}`),
-    ]),
-  );
-  const p = new OmniLogicPlatform(
-    log as any,
-    { platform: 'OmniLogicPool', username: 'me@example.com', password: 'pw', ...config },
-    hb as any,
-  );
-  const http = p.api as unknown as { auth: AxiosInstance; data: AxiosInstance };
-  http.auth.defaults.adapter = async (config) => {
-    if (cloud.loginError) throw Object.assign(new Error('pw'), { code: cloud.loginError, config });
-    if (cloud.loginStatus !== 200) {
-      throw Object.assign(new Error('pw'), { response: { status: cloud.loginStatus }, config });
-    }
-    return {
-      data: { token: cloud.token, refreshToken: 'r', userID: 424242 },
-      status: 200, statusText: '', headers: {}, config,
-    };
-  };
-  http.data.defaults.adapter = async (config) => ({
-    ...cloud.handle(config.data, config.headers), statusText: '', headers: {}, config,
-  });
-  return p;
-}
-
-const discover = (p = platform): Promise<void> => (p as any).discover();
-const poll = (): Promise<void> => (platform as any).refreshTelemetry();
-
-function characteristic(name: string, service: string, char: string) {
-  const acc = platform.accessories.find((a) => a.displayName === name);
-  assert.ok(acc, `no accessory named ${name}`);
-  return acc
-    .getService((hb.hap.Service as any)[service])!
-    .getCharacteristic((hb.hap.Characteristic as any)[char]);
-}
-// HAP snaps numbers to minStep, leaving noise such as 29.400000000000006.
-const tidy = (v: unknown) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v);
-/** Last value pushed to HomeKit (what an open Home app shows). */
-const pushed = (n: string, s: string, c: string) => tidy(characteristic(n, s, c).value);
-const read = async (n: string, s: string, c: string) =>
-  tidy(await characteristic(n, s, c).handleGetRequest());
-const write = (n: string, s: string, c: string, v: CharacteristicValue) =>
-  characteristic(n, s, c).handleSetRequest(v);
-const light = () => pushed('Pool Light', 'Lightbulb', 'On');
-
-beforeEach(async () => {
-  mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
-  logs = [];
-  rmSync(path.join(storage, 'persist'), { recursive: true, force: true });
-  cloud = new FakeCloud();
-  hb = new HomebridgeAPI();
-  platform = makePlatform();
-});
-afterEach(() => {
-  hb.signalShutdown();
-  mock.timers.reset();
-  assert.deepEqual(cloud.violations, []);
-});
+import { AccessoryContext } from '../src/types';
+import { MSP, status } from './fake-cloud';
+import {
+  characteristic, clearLogs, cloud, discover, forgetSession, freshHomebridge, hb, launch, light,
+  logged, logs, makePlatform, names, platform, poll, pushed, read, restart, settle, use, write,
+} from './harness';
 
 describe('telemetry reaches HomeKit', () => {
   it('shows the controller state after discovery', async () => {
@@ -153,7 +78,7 @@ describe('light colors and shows (#19)', () => {
       '<Name>Pool Light</Name>',
       `<Name>Pool Light</Name><Type>${type}</Type><V2-Active>${v2 ? 'yes' : 'no'}</V2-Active>`,
     );
-    platform = makePlatform({ lightShows });
+    use({ lightShows });
     await discover();
   };
   const acc = () => platform.accessories.find((a) => a.displayName === 'Pool Light')!;
@@ -255,7 +180,7 @@ describe('light colors and shows (#19)', () => {
   it('removes a switch when its show is no longer chosen', async () => {
     await useLight('COLOR_LOGIC_4_0', false, ['Emerald', 'USA']);
     const cached = platform.accessories as PlatformAccessory<AccessoryContext>[];
-    platform = makePlatform({ lightShows: ['USA'] });
+    use({ lightShows: ['USA'] });
     cached.forEach((a) => platform.configureAccessory(a));
     await discover();
     assert.deepEqual(showSwitches().map((s) => s.displayName), ['USA']);
@@ -367,7 +292,7 @@ describe('water temperature without a reading (#20)', () => {
     await discover();
     const cached = platform.accessories as PlatformAccessory<AccessoryContext>[];
     cloud.state.waterTemp = -1;
-    platform = makePlatform();
+    use();
     cached.forEach((a) => platform.configureAccessory(a));
     await discover();
     assert.equal(await read('Pool Water Temperature', 'TemperatureSensor', 'CurrentTemperature'), 29.4);
@@ -395,7 +320,7 @@ describe('waterTemperatureSensors setting (#20)', () => {
       cloud.msp = MSP
         .replace('<Name>Pool</Name>', '<Name>Pool</Name><Type>BOW_POOL</Type>')
         .replace('</Backyard>', `${spa}</Backyard>`);
-      platform = makePlatform({ waterTemperatureSensors: setting });
+      use({ waterTemperatureSensors: setting });
       await discover();
       const names = platform.accessories.map((a) => a.displayName);
       assert.deepEqual(names.filter((n) => n.endsWith('Water Temperature')), expected);
@@ -433,21 +358,6 @@ describe('bad cloud responses', () => {
   });
 });
 
-/** Start the way Homebridge does, then let the pending requests finish. */
-const settle = async () => {
-  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
-};
-const launch = async () => {
-  hb.signalFinished();
-  await settle();
-};
-const names = () => platform.accessories.map((a) => a.displayName);
-const logged = (text: string) => logs.filter((l) => l.includes(text));
-const restart = (config = {}) => {
-  const cached = platform.accessories as PlatformAccessory<AccessoryContext>[];
-  platform = makePlatform(config);
-  cached.forEach((a) => platform.configureAccessory(a));
-};
 const relay = (name: string, fn: string) =>
   MSP.replace('<Name>Waterfall</Name>', `<Name>${name}</Name><Function>${fn}</Function>`);
 
@@ -490,7 +400,7 @@ describe('fire features (#31)', () => {
 
   it('can show one that only turns off', async () => {
     cloud.msp = relay('Patio', 'RLY_FIREPIT');
-    platform = makePlatform({ showFireFeatures: true });
+    use({ showFireFeatures: true });
     await discover();
     await offOnly('Patio');
   });
@@ -507,9 +417,9 @@ describe('fire features (#31)', () => {
 
   it('can release a misleading name, never a fire pit', async () => {
     for (const [fn, shown] of [['RLY_ACCESSORY', true], ['RLY_FIREPIT', false]] as const) {
-      hb = new HomebridgeAPI();
+      freshHomebridge();
       cloud.msp = relay('Fire Truck Slide', fn);
-      platform = makePlatform({ notFireEquipmentIds: [5] });
+      use({ notFireEquipmentIds: [5] });
       await discover();
       assert.equal(names().includes('Fire Truck Slide'), shown);
     }
@@ -551,7 +461,7 @@ describe('controller limits (#32)', () => {
   ] as const) {
     it(`caps a ${type} at ${expected} with ${min}-${max} and ${JSON.stringify(config)}`, async () => {
       cloud.msp = heater(min, max, type);
-      platform = makePlatform(config);
+      use(config);
       await discover();
       await setC(45);
       assert.deepEqual(temps(), [expected]);
@@ -570,7 +480,7 @@ describe('controller limits (#32)', () => {
   }
 
   it('lowers a setpoint above the limit before turning the heater on', async () => {
-    platform = makePlatform({ maxPoolTemperature: 85 });
+    use({ maxPoolTemperature: 85 });
     cloud.state.setpoint = 95;
     await discover();
     await write('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 1);
@@ -630,13 +540,14 @@ describe('plain messages (#34)', () => {
       [200, 'ECONNABORTED', /did not answer in time/],
       [200, 'EAI_AGAIN', /internet connection/],
     ] as const) {
-      hb = new HomebridgeAPI();
-      logs = [];
+      freshHomebridge();
+      clearLogs();
+      forgetSession();
       Object.assign(cloud, { loginStatus, loginError });
       // Shown even to people who turned the log off.
-      platform = makePlatform({ disableLogs: true });
+      use({ disableLogs: true });
       await launch();
-      assert.equal(logs.length, 1);
+      assert.equal(logs.length, 1, logs.join('\n'));
       assert.match(logs[0], about);
       assert.equal(logs[0].includes('password'), loginStatus === 401);
       hb.signalShutdown();
@@ -701,7 +612,7 @@ describe('private details stay out of the log (#30)', () => {
     for (const code of [200, 500]) {
       it(`hides them in a ${shape} reply with HTTP ${code}`, async () => {
         cloud.token = 'SECRETTOKEN';
-        platform = makePlatform({ debug: true, password: 'hunter2pw' });
+        use({ debug: true, password: 'hunter2pw' });
         await discover();
         for (const s of secrets) {
           cloud.faults = [{ status: code, data: wrap(s) }];
@@ -751,10 +662,39 @@ describe('public text', () => {
     }
   });
 
-  it('lists every setting in the README', () => {
-    const schema = JSON.parse(readFileSync('config.schema.json', 'utf8'));
-    for (const key of Object.keys(schema.schema.properties)) {
-      if (key !== 'name') assert.ok(readme.includes(`| \`${key}\` |`), key);
+  it('lists the same settings in the README, the form and the schema', () => {
+    const { schema, layout } = JSON.parse(readFileSync('config.schema.json', 'utf8'));
+    const all = Object.keys(schema.properties).filter((k) => k !== 'name').sort();
+    const documented = [...readme.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(documented, all);
+    const inForm = layout.flatMap((i: any) => i.items ?? i).map((i: any) => i.key ?? i).sort();
+    // Still honoured in config.json, but hiding the log makes problems harder.
+    assert.deepEqual(inForm, all.filter((k) => k !== 'disableLogs'));
+  });
+
+  it('uses plain words in the form', () => {
+    const { schema } = JSON.parse(readFileSync('config.schema.json', 'utf8'));
+    for (const p of Object.values<any>(schema.properties)) {
+      assert.doesNotMatch(p.title, /expose|telemetry|username/i);
+    }
+  });
+
+  it('has no broken links between its pages', () => {
+    const slug = (h: string) => h.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s/g, '-');
+    const pages = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', ...readdirSync('docs').map((f) => `docs/${f}`)];
+    for (const page of pages) {
+      const text = readFileSync(page, 'utf8');
+      for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        const own = link.replace('https://github.com/kzaky/OmniLogic/blob/main/', '/');
+        if (/^https?:/.test(own)) continue;
+        const [file, anchor] = own.split('#');
+        const target = file.startsWith('/') ? file.slice(1) : file ? path.join(path.dirname(page), file) : page;
+        assert.ok(existsSync(target), `${page} links to ${link}`);
+        if (anchor) {
+          const heads = [...readFileSync(target, 'utf8').matchAll(/^#+ (.+)$/gm)].map((m) => slug(m[1]));
+          assert.ok(heads.includes(anchor), `${page} links to ${link}`);
+        }
+      }
     }
   });
 });
