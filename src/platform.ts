@@ -557,7 +557,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private discoverWithBackoff(): void {
     let attempt = 0;
     let failures = 0;
-    let said = '';
+    const said = new Set<string>();
     const run = async () => {
       if (this.shuttingDown) return;
       try {
@@ -574,8 +574,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         if (!isBreak) attempt += 1;
         // Once per break and reason, not every half a minute.
         const news = isBreak ? `${err.until} ${err.message}` : '';
-        const isNews = !isBreak || news !== said;
-        said = news;
+        const isNews = !isBreak || !said.has(news);
+        said.add(news);
         // Sign-in problems need the owner, so they show even with logs off.
         const log = err instanceof SignInError ? this.realLog : this.log;
         if (isNews) log.error(

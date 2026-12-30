@@ -485,6 +485,13 @@ export class HomeNetwork implements PoolApi {
       (d) => this.controller.setHeaterEnable(bow, heater, enabled, d, maxF));
   }
 
+  /** Say so before the first step. Call the result once the "on" is sent or has failed. */
+  expectOn(id: number): () => void {
+    const on = { id };
+    this.comingOn.add(on);
+    return () => this.comingOn.delete(on);
+  }
+
   setHeaterSetpoint(msp: number, bow: number, heater: number, temperature: number, deadline = deadlineIn(COMMAND_TIMEOUT_MS)): Promise<void> {
     // This doesn't turn it on, so it changes nothing about an earlier "off".
     return this.command(msp, { ...about(heater), touches: [] }, false, deadline,
@@ -578,6 +585,8 @@ export class HomeNetwork implements PoolApi {
    * "off", and the other way around. See isOlder() for which one is newer.
    */
   private readonly starts = new Set<Start>();
+  /** Heaters that go on after a step of their own, such as a lower temperature. */
+  private readonly comingOn = new Set<{ id: number }>();
   /**
    * Each "on" that may still take effect: one without an answer, and with themes
    * also one that was accepted, because that can happen much later.
@@ -859,6 +868,7 @@ export class HomeNetwork implements PoolApi {
 
   /** Turned on from here, even if no status shows it yet, and not surely off since. */
   private mayBeOn(id: number): boolean {
+    if ([...this.comingOn].some((on) => on.id === id)) return true;
     this.forgetTurnedOn();
     const ons = [...this.starts, ...this.lateOns].filter((on) => on.touches.includes(id));
     const known = this.turnedOn.get(id);

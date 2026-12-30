@@ -1023,6 +1023,40 @@ describe('which tap was last (#65)', () => {
     cloud.delay = () => 0;
   });
 
+  // Over Hayward this needs the heater's own mark. At home the theme waits behind
+  // the temperature command anyway; that case only guards against a regression.
+  for (const isDown of [true, false]) {
+    it(`counts a heater whose temperature is still being lowered before it goes on, ${isDown ? 'at home' : 'over Hayward'}`, async () => {
+      const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
+      await start(step('SetUIFilterSpeedCmd', { FilterID: 2, Speed: 20 }), { isDown, msp, config: { maxPoolTemperature: 85 } });
+      if (!isDown) cloud.delay = (name) => (name === 'SetUIHeaterCmd' ? 3000 : 0);
+      const goOn = isDown ? slow(11) : () => undefined;
+      const isOn = heater(true);
+      await pass(300, 100);
+      const on = party(true);
+      await pass(1500, 100);
+      goOn();
+      await pass(6000, 250);
+      assert.equal(await finish(on), 'failed');
+      assert.equal(await finish(isOn), 'done');
+      assert.ok(!pool.sent.some(isTheme));
+      cloud.delay = () => 0;
+    });
+  }
+
+  it('forgets a heater that was going on once that failed', async () => {
+    const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
+    await start(step('SetUIFilterSpeedCmd', { FilterID: 2, Speed: 20 }), { isDown: false, msp, config: { maxPoolTemperature: 85 } });
+    const { api } = platform;
+    const lower = api.setHeaterSetpoint;
+    api.setHeaterSetpoint = async () => {
+      throw new RefusedError('no');
+    };
+    assert.equal(await finish(heater(true)), 'failed');
+    api.setHeaterSetpoint = lower;
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+  });
+
   it('counts a heater that was just turned on, before any status shows it', async () => {
     const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
     await start(step('SetUIFilterSpeedCmd', { FilterID: 2, Speed: 20 }), { isDown: false, msp });
