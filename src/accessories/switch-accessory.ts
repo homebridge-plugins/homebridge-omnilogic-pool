@@ -67,7 +67,7 @@ export class SwitchAccessory extends BaseAccessory {
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     if (!node) return;
-    if (this.ctx.kind === 'chlorinator' && node['@_enable'] === undefined) {
+    if (this.ctx.kind === 'chlorinator' && (node['@_enable'] ?? '') === '') {
       this.reportUnconfirmed();
       return;
     }

@@ -6,7 +6,8 @@
 
 Turn on the spa light from your phone, ask Siri to warm the pool, or start the
 waterfall when guests arrive. If the OmniLogic app works for you, you have what
-you need. There is no controller IP address to find.
+you need: there is no controller IP address to find. It needs the internet,
+because it works through Hayward's cloud.
 
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=flat-square&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
@@ -75,7 +76,7 @@ get a switch for each.
   [another plugin suits you better](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md).
 - **When Hayward stops answering, tiles show No Response** after about two
   minutes, the next time Apple Home asks. Some screens can keep showing an
-  older value.
+  older value, or a default such as "off".
 - **"Heat" means the heater is switched on,** not that it is burning right now.
 - **While the pump is off, the last real water temperature is shown.** The
   controller can only measure water that flows past its sensor.

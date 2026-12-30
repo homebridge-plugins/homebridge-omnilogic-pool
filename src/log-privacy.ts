@@ -101,6 +101,19 @@ function safeValue(field: string, value: unknown): string {
   return HIDDEN;
 }
 
+/** The only words shown from a message: anything else could be a name or address. */
+const MESSAGE_WORDS = new Set(
+  `a again already an and are at be busy by can cannot change changed chlorinator
+  command config configuration connected connection controller current disabled
+  enabled equipment error exist expired failed filter flow for format found freeze
+  has have heater in internal interlock invalid is light locked low message missing
+  mode must no not of off offline on online operation out parameter permission
+  permitted pool priming protection pump range refused relay request response
+  running schedule server service session spa speed supported system temperature
+  the this timed timeout to token try unable unavailable unknown unsupported value
+  valve water while with wrong you your don't can't isn't`.split(/\s+/),
+);
+
 /** Hayward's own explanation of a refusal, if it sent one. */
 export function haywardMessage(
   parameters: any[],
@@ -108,13 +121,15 @@ export function haywardMessage(
 ): string {
   const raw = parameters.find((p) => p?.['@_name'] === 'StatusMessage')?.['#text'];
   if (raw == null || deepFind(raw, 'html') !== undefined) return '';
-  const text = maskSecrets(String(raw), secrets)
-    .replace(/\S+@\S+/g, HIDDEN)
-    .replace(/[A-Za-z0-9_.-]{25,}/g, HIDDEN)
-    .replace(/\d{5,}/g, HIDDEN)
-    .replace(/\s+/g, ' ')
-    .trim();
-  return text.slice(0, 120);
+  const words = maskSecrets(String(raw).slice(0, 500), secrets)
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => {
+      const plain = word.toLowerCase().replace(/[.,:;!]+$/, '');
+      return MESSAGE_WORDS.has(plain) ? word : HIDDEN;
+    })
+    .filter((word, i, all) => word !== HIDDEN || all[i - 1] !== HIDDEN);
+  return words.join(' ').slice(0, 120);
 }
 
 /** A second net: these exact values never reach the log. */

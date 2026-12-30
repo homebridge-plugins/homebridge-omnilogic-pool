@@ -137,13 +137,13 @@ export class OmniLogicApi {
     ]);
     const inner = extractEmbeddedPayload(xml, ['MSPConfig', 'Backyard']);
     if (!inner) {
-      throw new Error('OmniLogic: unable to parse MSP config response.');
+      throw new Error('Hayward sent a description of your pool that could not be read.');
     }
     const topology = buildTopology(mspSystemId, inner);
     if (topology.bows.length === 0) {
       // Accepting this would unregister every accessory, and with them the
       // user's rooms, scenes and automations. Fail so discovery retries.
-      throw new Error('OmniLogic: MSP config contained no bodies of water.');
+      throw new Error('Hayward sent a description of your pool without any pool or spa in it.');
     }
     return topology;
   }
@@ -157,7 +157,7 @@ export class OmniLogicApi {
       parseXml(xml);
     const byId = statusById(inner);
     if (byId.size === 0) {
-      throw new Error('OmniLogic: telemetry response contained no equipment.');
+      throw new Error('Hayward sent a status without any equipment in it.');
     }
     return { timestamp: Date.now(), byId, raw: inner };
   }

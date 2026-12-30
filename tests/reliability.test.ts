@@ -1,8 +1,12 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
 
+import { OmniLogicApi } from '../src/omnilogic-api';
+import { deadlineIn } from '../src/settings';
 import { distinctNames } from '../src/names';
 import { MSP, status } from './fake-cloud';
 import {
@@ -140,8 +144,10 @@ describe('No Response when data is old (#40)', () => {
     assert.equal(logged("doesn't report the state of Waterfall").length, 1);
   });
 
-  it('records that a full accessory request still shows a value', async () => {
+  it('records that a full accessory request shows a default, even for something on', async () => {
+    cloud.state.relay = 1;
     await discover();
+    assert.equal(pushed('Waterfall', 'Switch', 'On'), true);
     cloud.telemetryDown = true;
     mock.timers.setTime(Date.now() + 200_000);
     const acc = (platform.accessories.find((a) => a.displayName === 'Waterfall') as any)._associatedHAPAccessory;
@@ -234,6 +240,37 @@ describe('sign-in (#41)', () => {
     assert.equal(platform.accessories.length, 6);
   });
 
+  it('waits as long as Hayward asks before the next status, even after a tap', async () => {
+    await launch();
+    const asked = () => cloud.reads.filter((r) => r === 'GetTelemetryData').length;
+    cloud.retryAfter = '600';
+    cloud.faults = [{ status: 429, data: '' }];
+    await pass(30_000);
+    cloud.retryAfter = null;
+    const before = asked();
+    await pass(5 * MIN);
+    await write('Waterfall', 'Switch', 'On', true);
+    await pass(4 * MIN);
+    assert.equal(asked(), before);
+    await pass(2 * MIN);
+    assert.ok(asked() > before);
+  });
+
+  it('asks less and less often while Hayward is down, and at least every 5 minutes', async () => {
+    await launch();
+    const times: number[] = [];
+    const handle = cloud.handle.bind(cloud);
+    cloud.handle = (xml, headers) => {
+      if (!xml.includes('GetTelemetryData')) return handle(xml, headers);
+      times.push(Date.now());
+      return { status: 503, data: '' };
+    };
+    await pass(40 * MIN, 5000);
+    const gaps = times.slice(1).map((t, i) => Math.round((t - times[i]) / 1000));
+    assert.ok(gaps[0] <= 60 && gaps.every((g, i) => i === 0 || g >= gaps[i - 1] - 30), gaps.join());
+    assert.ok(Math.max(...gaps) >= 270 && Math.max(...gaps) <= 330, gaps.join());
+  });
+
   it('only backs off for network trouble', async () => {
     cloud.loginError = 'ENOTFOUND';
     await launch();
@@ -268,10 +305,45 @@ describe('time limits (#42)', () => {
   it('never sends a command that waited too long', async () => {
     await discover();
     cloud.delay = (n) => (n.startsWith('Set') ? 60_000 : 0);
-    const both = Promise.all([tap(), write('Waterfall', 'Switch', 'On', false).then(() => 'ok', () => 'failed')]);
+    const both = Promise.all([tap(), write('Waterfall', 'Switch', 'On', true).then(() => 'ok', () => 'failed')]);
     await pass(9_000);
     assert.deepEqual(await both, ['failed', 'failed']);
     assert.equal(cloud.sent.length, 1);
+  });
+
+  it('cuts off a reply that trickles in', async () => {
+    mock.timers.reset();
+    let closed = false;
+    const server = createServer((_req, res) => {
+      const drip = setInterval(() => res.write(' '), 50);
+      res.on('close', () => {
+        closed = true;
+        clearInterval(drip);
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const api = new OmniLogicApi('a', 'b', { debug() {}, info() {}, warn() {}, error() {} } as any);
+    const inner = api as any;
+    inner.session.getToken = async () => 't';
+    inner.data.defaults.baseURL = `http://127.0.0.1:${port}/`;
+    inner.data.defaults.proxy = false;
+    const start = performance.now();
+    await assert.rejects(api.setEquipmentState(9, 1, 5, 1, deadlineIn(400)));
+    assert.ok(performance.now() - start < 3000);
+    await new Promise((done) => setTimeout(done, 100));
+    assert.ok(closed);
+    server.close();
+  });
+
+  it('leaves freeze protection alone: off is sent once and the tile goes back', async () => {
+    cloud.state.filterSpeed = 50;
+    await launch();
+    await write('Filter Pump', 'Switch', 'On', false);
+    await pass(10 * MIN, 5000);
+    assert.deepEqual(cloud.sent.map((c) => c.params.IsOn), ['0']);
+    assert.equal(pushed('Filter Pump', 'Switch', 'On'), true);
+    assert.equal(logged('Filter Pump: the controller accepted your last change').length, 1);
   });
 
   it('says when a change did not last', async () => {
@@ -396,6 +468,15 @@ describe('tiles are never removed by an odd reply (#38)', () => {
     restart();
     for (let i = 0; i < 3; i++) await assert.rejects(discover(), /different pool/);
     assert.equal(platform.accessories.length, 6);
+  });
+
+  it('gives tiles the same identity as every version since 1.0', async () => {
+    await discover();
+    const id = (s: string) => hb.hap.uuid.generate(`omnilogic:9:1:${s}`);
+    assert.deepEqual(
+      uuids(),
+      ['3:heater', '4:light', '2:filter', '5:relay', '6:chlorinator', '1:temperature'].map(id).sort(),
+    );
   });
 
   it('restores tiles saved by older versions unchanged', async () => {

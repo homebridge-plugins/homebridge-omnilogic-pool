@@ -32,8 +32,8 @@ controller has measured the water.
 
 ## The heater is on, but doesn't show Heating
 
-"Heat" means it is switched on. "Heating" appears only while it is really
-running, so warm water or a stopped pump shows it as idle. If you think it is
+"Heat" means it is switched on. "Heating" should appear only while it is
+really running (not yet confirmed on a real heater), so warm water or a stopped pump shows it as idle. If you think it is
 running and Apple Home says otherwise, trust the heater, and please tell us.
 
 ## A tile flips back after I tap it

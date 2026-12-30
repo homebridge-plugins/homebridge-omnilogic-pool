@@ -47,7 +47,7 @@ describe('Find my pool', () => {
     assert.deepEqual(reply.items.map((i) => i.name), [
       'Pool Heater', 'Pool Light', 'Filter Pump', 'Chlorinator', 'Waterfall', 'Deck Jets', 'Fire Pit',
       'Fire Truck Slide', 'Pool Water Temperature', 'Spa Heater', 'Spa Light', 'Step Light', 'Jets',
-      'Torch Pump', 'Spa Water Temperature', 'Air Temperature',
+      'Torch Pump', 'Spa Water Temperature', 'Spa Spillover', 'Air Temperature',
     ]);
     assert.deepEqual(reply.unsupported, ['Garden Lights']);
     assert.deepEqual(cloud.violations, []);
@@ -233,7 +233,7 @@ describe('the page server in the packed plugin', () => {
       const { payload } = await next();
       seen.push(payload.data.ok ? `${payload.data.items.length} items` : payload.data.message);
     }
-    assert.match(seen.join('\n'), /^Hayward rejected.*\n.*could not look up.*\n.*no pool controller.*\n16 items$/);
+    assert.match(seen.join('\n'), /^Hayward rejected.*\n.*could not look up.*\n.*no pool controller.*\n17 items$/);
     child.disconnect();
     await ended;
     assert.match(output(), /^(Incoming Request: \/find\n){4}$/);

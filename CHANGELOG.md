@@ -14,6 +14,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unless you choose it. Nobody has tried it on a real pool yet, and it can work
   the wrong way round if your valve is plumbed in reverse. (#59)
 
+### Changed
+
+- The log says so if your controller doesn't report service mode, or how fast the
+  pump must run for the heater. (#43, #54)
+- Problems with your settings are logged even when the plugin's logs are hidden,
+  as the README already said. (#34)
+
+### Fixed
+
+- **Pool Needs Attention** shows No Response, not closed, until Hayward has sent
+  its alarms after a restart. (#55)
+- **Air Temperature** shows No Response when the sensor stops giving a reading,
+  instead of its last value forever. (#56)
+- When Hayward refuses a command, the log hides every word of its message that
+  could be a name or an address. (#30)
+- When Hayward asks the plugin to wait, a tap in Apple Home no longer cuts that
+  short. (#41)
+- A chlorinator that sends an empty state is no longer shown as off. (#53)
+- Dragging a pump's slider sends fewer commands. (#54)
+- Three error messages now use plain words. (#34)
+
 ## [1.2.0-beta.3] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

@@ -88,6 +88,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private alarmsNotBefore = -Infinity;
   private alarmsKnownAt = Date.now();
   private pollNotBefore = 0;
+  /** Hayward asked for this pause, so a command doesn't end it. */
+  private askedToWaitUntil = 0;
+  private saidUnknownState = false;
   private otherSite: { id: number; count: number; since: number } | null = null;
 
   constructor(
@@ -178,6 +181,17 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
   }
 
+  /** Say once that service mode can't be recognized. */
+  private checkServiceState(snap: TelemetrySnapshot): void {
+    const state = snap.byId.get(0)?.['@_state'];
+    const isKnown = /^[0-4]$/.test(String(state ?? ''));
+    if (isKnown || this.saidUnknownState) return;
+    this.saidUnknownState = true;
+    this.log.warn(
+      `OmniLogic: the controller ${state ? "reports a state this plugin doesn't know" : "doesn't report its state"}, so the plugin can't tell when it is in service mode. Cut the power before anyone works on the equipment.`,
+    );
+  }
+
   /** How long the owner lets this run, or undefined. */
   offAfterMinutes(equipmentId: number): number | undefined {
     return this.offTimers.get(equipmentId);
@@ -190,7 +204,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       if (id > 0 && minutes >= 1 && minutes <= 1440 && !this.offTimers.has(id)) {
         this.offTimers.set(id, minutes);
       } else if (row && Object.keys(row).length) {
-        this.log.warn(
+        this.realLog.warn(
           this.offTimers.has(id)
             ? `OmniLogic: Equipment ID ${id} has more than one timer to turn it off. The plugin uses the first.`
             : 'OmniLogic: ignoring a timer to turn something off. It needs an Equipment ID and 1 to 1440 minutes.',
@@ -211,7 +225,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           `OmniLogic: "${tile.displayName}" turns off ${minutes} minutes after you turn it on in Apple Home.`,
         );
       } else {
-        this.log.warn(
+        this.realLog.warn(
           `OmniLogic: the timer for Equipment ID ${id} does nothing, because no light, pump, heater or relay in Apple Home has that ID.`,
         );
       }
@@ -286,6 +300,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     if (this.refreshTimer) return;
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
+      if (Date.now() < this.askedToWaitUntil) return;
       // One already under way may have started before the command.
       const earlier = this.refreshing ?? Promise.resolve();
       earlier.catch(() => undefined).then(() => this.refreshTelemetry()).catch((err) => {
@@ -312,6 +327,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         Math.min(this.pollSeconds * 1000 * 2 ** this.pollFailures, 300_000);
       this.pollFailures += 1;
       this.pollNotBefore = Date.now() + wait;
+      if (err.retryInMs) this.askedToWaitUntil = this.pollNotBefore;
       // Say it once per outage, not on every poll.
       if (!this.telemetryFailing) {
         this.telemetryFailing = true;
@@ -335,6 +351,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private broadcast(snap: TelemetrySnapshot): void {
     this.latestTelemetry = snap;
+    this.checkServiceState(snap);
     for (const handler of this.handlers.values()) {
       try {
         handler.receive(snap);
@@ -462,7 +479,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       .map(({ context: c }) => ({ type: c.lightType, v2: c.lightV2 }));
     const missing = unavailableShows(this.config.lightShows ?? [], lights);
     if (lights.length && missing.length) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: skipped these light shows, because no light in Apple Home has them: ${missing.join(', ')}.`,
       );
     }
@@ -483,7 +500,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const ownerF =
       this.config.temperatureUnits === 'C' ? (setting * 9) / 5 + 32 : setting;
     if (!(ownerF >= min)) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: ignoring the maximum ${isSpa ? 'spa' : 'pool'} temperature of ${setting}, because it is below the lowest this heater accepts. Check it matches your Temperature Units setting.`,
       );
       return { min, max };
@@ -628,7 +645,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             ...this.pumpLimits(pump, bow),
           });
         } else {
-          this.log.warn(`OmniLogic: no spillover switch for ${bow.name}, because ${spillover.why}.`);
+          this.realLog.warn(`OmniLogic: no spillover switch for ${bow.name}, because ${spillover.why}.`);
         }
       }
     }
@@ -700,10 +717,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         ? 'the controller does not list it as variable speed'
         : limits.max === undefined && 'the controller sent no usable speed limits';
     if (why) {
-      this.log.warn(`OmniLogic: no speed slider for ${pump.name || bow.name}, because ${why}.`);
+      this.realLog.warn(`OmniLogic: no speed slider for ${pump.name || bow.name}, because ${why}.`);
       return limits;
     }
     const minimums = bow.heaters.map((h) => h.minPumpSpeed ?? 0);
+    if (bow.heaters.some((h) => h.minPumpSpeed === undefined)) {
+      this.log.warn(
+        `OmniLogic: the controller doesn't say how fast ${pump.name || bow.name} must run for the heater, so don't slow it down while heating.`,
+      );
+    }
     return {
       ...limits,
       slider: true,
@@ -968,7 +990,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         ? Math.min(MAX_POLL_SECONDS, Math.max(MIN_POLL_SECONDS, n))
         : DEFAULT_POLL_SECONDS;
     if (seconds !== raw) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: a check every ${raw} seconds isn't possible, so the plugin checks every ${seconds}.`,
       );
     }

@@ -204,7 +204,7 @@ describe('found in review', () => {
     await heat(1);
     const drag = write('Filter Pump', 'Fan', 'RotationSpeed', 40);
     await idle(5);
-    mock.timers.tick(400);
+    mock.timers.tick(600);
     await drag;
     assert.equal(cloud.sent.at(-1)!.params.IsOn, '55');
   });

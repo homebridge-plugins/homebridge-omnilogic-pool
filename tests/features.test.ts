@@ -23,7 +23,7 @@ describe('pump speed slider (#54)', () => {
   const act = async (...jobs: (() => Promise<unknown>)[]) => {
     const done = Promise.all(jobs.map((j) => j()));
     await idle(5);
-    mock.timers.tick(400);
+    mock.timers.tick(600);
     await done;
   };
   const speed = (v: number) => () => write('Filter Pump', 'Fan', 'RotationSpeed', v);
@@ -70,9 +70,9 @@ describe('pump speed slider (#54)', () => {
       mock.timers.tick(100);
       await idle(3);
     }
-    mock.timers.tick(400);
+    mock.timers.tick(600);
     await Promise.all(done);
-    assert.ok(sentOn().length <= 3, sentOn().join());
+    assert.ok(sentOn().length <= 2, sentOn().join());
     assert.equal(sentOn().at(-1), '60');
   });
 
@@ -82,7 +82,7 @@ describe('pump speed slider (#54)', () => {
     await idle(3);
     await power(false)();
     assert.deepEqual(sentOn(), ['0']);
-    mock.timers.tick(400);
+    mock.timers.tick(600);
     await waiting;
     assert.deepEqual(sentOn(), ['0']);
     assert.equal(await read('Filter Pump', 'Fan', 'On'), false);
@@ -109,6 +109,11 @@ describe('pump speed slider (#54)', () => {
     await act(speed(40));
     assert.deepEqual(sentOn(), ['55', '40']);
     assert.equal(logged('slowest your heater can run at').length, 1);
+  });
+
+  it('says once when no slowest speed for the heater is known', async () => {
+    await start();
+    assert.equal(logged("doesn't say how fast").length, 1);
   });
 
   for (const [why, msp] of [
@@ -147,6 +152,16 @@ describe('air temperature (#56)', () => {
       await assert.rejects(get());
     });
   }
+
+  it('stops showing the last value when the sensor breaks, then recovers', async () => {
+    await start();
+    cloud.airTemp = '255';
+    await poll();
+    await assert.rejects(get());
+    cloud.airTemp = '50';
+    await poll();
+    assert.equal(await get(), 10);
+  });
 
   it('is off by default, needs a sensor and can be hidden', async () => {
     cloud.msp = withSensor;
@@ -188,8 +203,10 @@ describe('service mode (#43)', () => {
     it(`does not block anything when the state is "${state}"`, async () => {
       cloud.backyardState = state;
       await discover();
+      await poll();
       await write('Waterfall', 'Switch', 'On', true);
       assert.equal(cloud.sent.length, 1);
+      assert.equal(logged("can't tell when it is in service mode").length, 1);
     });
   }
 });

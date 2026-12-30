@@ -40,4 +40,7 @@ read it before you post it.
 | Your light's model and whether it supports brightness (`Type`, `V2-Active`) | Restart Homebridge |
 | Whether service mode is reported (`Backyard`, `state`) | Have a log from before, during and after your next service visit |
 | Whether spillover works, and how the controller reports it (`valvePosition`, `whyFilterIsOn`) | Turn spillover on and off in Hayward's app while Debug Logging is on |
+| What a fire pit is called (`Function`) | Restart Homebridge |
+| Whether the chlorinator reports on and off (`enable`) | Turn it on and off in Hayward's app |
+| How an offline controller looks (`Backyard`, `status`) | Have a log from before and after it goes offline |
 | Whether the heater says when it is burning (`heaterState`) | A log while it heats, and one after it reaches its temperature |

@@ -7,7 +7,7 @@ import { clamp } from '../safety';
 import { Deadline } from '../settings';
 
 /** Wait this long for the finger to stop moving before sending a speed. */
-const SETTLE_MS = 400;
+const SETTLE_MS = 600;
 
 /**
  * A variable-speed pump with a speed slider. Apple Home has no pump with a

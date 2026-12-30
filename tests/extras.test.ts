@@ -93,9 +93,9 @@ describe('chlorinator commands (#53)', () => {
     assert.equal(pushed('Chlorinator', 'Switch', 'On'), false);
     assert.equal(logs.filter((l) => l.startsWith('warn: Chlorinator')).length, 0);
   });
-  it('does not call a missing answer success', async () => {
+  for (const answer of ['', ' enable=""']) it(`does not call a missing answer success (${answer || 'none'})`, async () => {
     const telemetry = cloud.telemetry.bind(cloud);
-    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, '$1');
+    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, `$1${answer}`);
     await discover();
     assert.equal(count("doesn't report whether it is on"), 0);
     await off();
@@ -313,6 +313,17 @@ describe('Pool Needs Attention (#55)', () => {
     cloud.alarmsDown = false;
     await wait(11 * MIN);
     assert.equal(await contact(), 0);
+  });
+
+  it('does not say closed after a restart until the alarms are known', async () => {
+    await start();
+    await wait(MIN);
+    assert.equal(await contact(), 0);
+    cloud.alarmsDown = true;
+    restart({ showPoolAlert: true });
+    await launch();
+    await wait(MIN);
+    await assert.rejects(contact());
   });
 
   it('does not let slow alarms delay the pool status', async () => {

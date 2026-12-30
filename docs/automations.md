@@ -5,12 +5,13 @@ you rely on it.
 
 **Keep pumps, heaters and the chlorinator out of broad scenes** such as "Good
 Night". They depend on each other, and your controller's own schedules know the
-right order.
+right order. For the chlorinator, "on" means enabled, not that it is making
+chlorine right now.
 
 ## Say it to Siri
 
 - "Turn on the pool light."
-- "Set the pool heater to 84 degrees."
+- "Set the pool heater to 84 degrees." (Not yet tried on a real heater.)
 - "Is the waterfall on?"
 - "Turn on Deep Blue Sea," after you pick that show in the settings.
 
@@ -49,6 +50,8 @@ Turn on **Pool Needs Attention Alert** the same way. Closed means that nothing i
 reported, not that the water is safe.
 
 ## Spa evening
+
+Not yet tried on a real spa.
 
 Make a scene with the spa heater at your temperature and your favorite show.
 Start it while you're home. The heater needs the pump running with water going
