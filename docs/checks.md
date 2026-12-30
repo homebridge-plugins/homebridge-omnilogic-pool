@@ -5,8 +5,8 @@ How the code here does on each of
 as of 30 December 2026. These are our own results. Homebridge decides.
 
 Its last look, at version 1.1.0, left three open: `node-versions`,
-`transport-keywords` and the code review. The first two are fixed here and
-reach most people with the next stable release.
+`transport-keywords` and the code review. The first two are fixed in
+1.1.1, which Homebridge has not certified yet.
 
 "Boot test" is `npm run test:boot`. It packs the plugin, installs it next to
 real Homebridge 1 and 2, and starts it. CI runs it on every change.
