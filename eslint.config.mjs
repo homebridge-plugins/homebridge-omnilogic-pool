@@ -19,9 +19,11 @@ export default tseslint.config(
     languageOptions: {
       sourceType: 'script',
       globals: Object.fromEntries(
-        ['document', 'window', 'location', 'fetch', 'setTimeout', 'clearTimeout'].map((g) => [g, 'readonly']),
+        ['document', 'window', 'location', 'fetch', 'setTimeout', 'clearTimeout', 'matchMedia', 'devicePixelRatio', 'requestAnimationFrame'].map((g) => [g, 'readonly']),
       ),
     },
+    // Scripts of one page use what the others declare.
+    rules: { '@typescript-eslint/no-unused-vars': ['error', { varsIgnorePattern: '^(Words|Water)$' }] },
   },
   {
     files: ['homebridge-ui/**/*.js'],

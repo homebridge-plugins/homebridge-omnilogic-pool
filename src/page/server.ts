@@ -12,6 +12,10 @@ const FILES: Record<string, [file: string, type: string]> = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/page.css': ['page.css', 'text/css; charset=utf-8'],
   '/page.js': ['page.js', 'text/javascript; charset=utf-8'],
+  '/words.js': ['words.js', 'text/javascript; charset=utf-8'],
+  '/water.js': ['water.js', 'text/javascript; charset=utf-8'],
+  '/inter.woff2': ['inter.woff2', 'font/woff2'],
+  '/icon.png': ['icon.png', 'image/png'],
 };
 /** A browser opens at most six. */
 const SOCKETS_PER_ADDRESS = 32;

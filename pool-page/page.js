@@ -1,93 +1,109 @@
 'use strict';
-// A plain stand-in until the design is ready. It asks the plugin, never Hayward.
+/* global Words, Water */
+// It asks the plugin, never Hayward, and has no way to change anything.
 const $ = (id) => document.getElementById(id);
 const EVERY_MS = 5000;
 let timer;
 let last = null;
+let isReachable = true;
+let chosen = null;
 
-const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
-const degrees = (f, units) => `${Math.round(units === 'C' ? ((f - 32) * 5) / 9 : f)}°`;
-const time = (at) => {
-  const date = new Date(at);
-  const isToday = date.toDateString() === new Date().toDateString();
-  // Yesterday's 5:00 must not look like today's.
-  const day = isToday ? {} : { weekday: 'short', month: 'short', day: 'numeric' };
-  return date.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
+const make = (tag, ...inside) => {
+  const el = document.createElement(tag);
+  el.append(...inside);
+  return el;
 };
-
-const DOING = {
-  priming: 'priming',
-  paused: 'paused by the controller',
-  stopping: 'stopping',
-  'kept on': 'kept on by the controller',
-};
-
-function describe(item, state) {
-  const isOld = state.status === 'old';
-  const more = [];
-  let word = item.on === undefined ? 'not known' : item.on ? 'on' : 'off';
-  if (item.doing) {
-    word = DOING[item.doing];
-  } else if (item.heating && !item.on) {
-    word = item.on === false ? 'switched off, but still heating' : 'heating';
-  } else if (item.heating) {
-    more.push('heating');
-  }
-  if (item.on && item.speed) more.push(`${item.speed}%`);
-  if (item.on && item.show) more.push(item.show);
-  if (item.on && item.targetF) more.push(`set to ${degrees(item.targetF, state.units)}`);
-  if (item.on && item.offAt && !isOld) more.push(item.offAt > state.now ? `off at ${time(item.offAt)}` : 'turning off');
-  const text = [isOld ? `was ${word}` : word, ...more].join(', ');
-  return text[0].toUpperCase() + text.slice(1);
+/** Replaces what is there only if it changed, so nothing flickers or is read aloud again. */
+function fill(el, key, build) {
+  const now = JSON.stringify(key);
+  if (el.dataset.key === now) return;
+  el.dataset.key = now;
+  el.replaceChildren(...build());
 }
 
-function show(state) {
+function show(state, reachable = true) {
   last = state;
+  isReachable = reachable;
   $('pair').hidden = true;
-  $('pool').hidden = false;
-  $('pool').className = state.status;
+  $('words').hidden = $('list').hidden = false;
+  document.body.classList.add('seen');
+  const { waters, units } = state;
+  // The one being heated is most likely what they came for.
+  const isHeated = (w) => state.items.some((i) => i.kind === 'heater' && i.water === w.id && (i.heating || i.on));
+  const water = waters.find((w) => w.id === chosen) ?? waters.find((w) => w.isSpa && isHeated(w)) ?? waters[0];
+  chosen = water?.id ?? null;
+  const isCurrent = state.status === 'live';
+
   $('name').textContent = state.pool || 'Your pool';
-  const parts = [{
-    starting: 'Waiting for your pool.',
-    live: `Checked at ${time(state.seenAt)}.`,
-    old: `No recent answer. This is from ${time(state.seenAt)}.`,
-  }[state.status]];
-  if (state.service) parts.push('Service mode is on.');
-  if (state.atHome) parts.push("Hayward can't be reached, so this comes from your controller at home.");
-  $('status').textContent = parts.join(' ');
-  $('waters').replaceChildren(...state.waters.map((w) => {
-    const box = make('div', w.name);
-    box.append(make('strong', w.tempF === undefined ? '--' : degrees(w.tempF, state.units)));
-    if (w.tempFrom) box.append(`At ${time(w.tempFrom)}, when water last flowed`);
-    return box;
+  const tabs = waters.map((w) => [w.id, w.name + (w === water || w.tempF === undefined ? '' : ` ${Words.degrees(w.tempF, units)}`), w === water]);
+  const focused = document.activeElement?.dataset.water;
+  fill($('which'), tabs, () => tabs.map(([id, text, isChosen]) => {
+    const tab = make('button', text);
+    tab.dataset.water = id;
+    tab.setAttribute('aria-pressed', isChosen);
+    return tab;
   }));
-  $('items').replaceChildren(...state.items.map((item) => {
-    const row = make('li', '');
-    row.append(make('span', item.name), make('span', describe(item, state)));
+  if (focused) $('which').querySelector(`[data-water="${focused}"]`)?.focus();
+  $('air').textContent = state.airF === undefined ? '' : `Air ${Words.degrees(state.airF, units)}`;
+
+  const number = water?.tempF === undefined ? '' : Words.degrees(water.tempF, units).slice(0, -1);
+  fill($('number'), number, () => number ? [number, make('i', '°')] : ['--']);
+  $('number').classList.toggle('long', number.length > 2);
+  $('number').classList.toggle('then', !isCurrent || !!water?.tempFrom || !number);
+  const sentence = Words.water(water, state);
+  if ($('say').textContent !== sentence) $('say').textContent = sentence;
+
+  const note = Words.note(state, reachable);
+  fill($('note'), note, () => note ? [make('h2', note[0]), make('p', note[1])] : []);
+  const items = Words.itemsOf(state, water);
+  const rows = items.map((item) => ({ name: item.name, ...Words.item(item, state) }));
+  fill($('items'), rows, () => rows.map(({ name, word, small, isOn }) => {
+    const row = make('li', make('span', name, ...(small ? [make('small', small)] : [])), make('b', word));
+    row.classList.toggle('on', isOn && isCurrent);
     return row;
   }));
+
+  const isOn = (test) => isCurrent && items.some((i) => i.on && test(i));
+  const light = items.find((i) => i.kind === 'light' && i.on);
+  Water.show({
+    old: state.status === 'old',
+    heat: isCurrent && items.some((i) => i.heating),
+    light: isOn((i) => i.kind === 'light'),
+    color: light?.color,
+    isMoving: !!light?.show && !light.color,
+    jets: isOn((i) => /jet|bubble|blower/i.test(i.name) && (i.kind === 'pump' || i.kind === 'relay')),
+    fire: isCurrent && state.items.some((i) => i.kind === 'fire' && i.on),
+  });
+}
+
+function askPasscode() {
+  last = chosen = null;
+  document.body.classList.remove('seen');
+  $('words').hidden = $('list').hidden = true;
+  $('pair').hidden = false;
+  Water.show({});
 }
 
 async function refresh() {
   clearTimeout(timer);
   try {
     const reply = await fetch('state');
-    if (reply.status === 401) {
-      last = null;
-      $('pool').hidden = true;
-      $('pair').hidden = false;
-      return;
-    }
+    if (reply.status === 401) return askPasscode();
     if (!reply.ok) throw new Error(String(reply.status));
     show(await reply.json());
   } catch {
-    if (last) show({ ...last, status: last.status === 'starting' ? 'starting' : 'old' });
-    $('pool').hidden = false;
-    $('status').textContent = `Can't reach Homebridge.${last?.seenAt ? ` This is from ${time(last.seenAt)}.` : ''}`;
+    const known = last ?? { status: 'starting', waters: [], items: [], units: 'F' };
+    show({ ...known, status: known.status === 'starting' ? 'starting' : 'old' }, false);
   }
   timer = setTimeout(refresh, EVERY_MS);
 }
 
+$('which').addEventListener('click', (event) => {
+  const tab = event.target.closest('button');
+  if (!tab || !last) return;
+  chosen = Number(tab.dataset.water);
+  show(last, isReachable);
+});
 $('pair').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('pair-message').textContent = '';
@@ -109,8 +125,13 @@ $('pair').addEventListener('submit', async (event) => {
     $('pair-message').textContent = "Can't reach Homebridge.";
   }
 });
+$('leave').addEventListener('click', async () => {
+  // If that fails, the page shows that Homebridge can't be reached.
+  await fetch('leave', { method: 'POST' }).catch(() => undefined);
+  refresh();
+});
 // A phone stops timers while it sleeps, so look at once when it wakes up.
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !$('pool').hidden) refresh();
+  if (!document.hidden && $('pair').hidden) refresh();
 });
 refresh();

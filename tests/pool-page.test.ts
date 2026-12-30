@@ -4,6 +4,7 @@ import http from 'node:http';
 import net from 'node:net';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
+import vm from 'node:vm';
 
 import { Passcode, clock } from '../src/page/passcode';
 import { isHomeAddress, isHomeHost } from '../src/page/server';
@@ -256,6 +257,7 @@ describe('what the pool page says', () => {
     assert.equal(item(answer, 'Pool Heater').heating, undefined);
     assert.equal(item(answer, 'Filter Pump').on, true);
     assert.equal(item(answer, 'Waterfall').on, false);
+    for (const file of ['/words.js', '/water.js', '/inter.woff2', '/icon.png']) assert.equal((await ask(file)).status, 200, file);
     for (const secret of ['me@example.com', '424242', 'mspSystemId', PASSCODE, '"t"']) assert.ok(!answer.text.includes(secret), secret);
   });
 
@@ -378,5 +380,67 @@ describe('what the pool page says', () => {
     await open();
     const waterfall = item(await state(), 'Waterfall');
     assert.equal(waterfall.on, undefined);
+  });
+});
+
+describe('the words on the pool page', () => {
+  const read = (file: string) => readFileSync(path.join(__dirname, '..', 'pool-page', file), 'utf8');
+  const Words = vm.runInNewContext(`${read('words.js')}; Words`, { Date });
+  const spa = { id: 2, name: 'Spa', isSpa: true, tempF: 97 };
+  const heater = { id: 3, kind: 'heater', name: 'Spa Heater', water: 2, on: true, targetF: 102, heating: true };
+  const live = (more = {}) => ({ status: 'live', now: 0, seenAt: 1, units: 'F', waters: [spa], items: [heater], ...more });
+  const say = (h: object, water: object = spa, more = {}) => Words.water(water, live({ items: [{ ...heater, ...h }], ...more }));
+
+  it('says how the water is', () => {
+    assert.equal(say({}), 'Heating to 102°');
+    assert.equal(say({}, spa, { units: 'C' }), 'Heating to 39°');
+    assert.equal(say({ heating: false }, { ...spa, tempF: 102 }), 'Ready');
+    assert.equal(say({ heating: false }, { ...spa, tempF: 102, isSpa: false }), 'Warm enough, set to 102°');
+    assert.equal(say({ heating: false }), 'Set to 102°, not heating now');
+    assert.equal(say({ on: false, heating: false }), 'Heat is off');
+    assert.equal(say({ on: false }), 'Switched off, but still heating');
+    assert.equal(Words.water(spa, live({ items: [] })), '');
+  });
+
+  it('claims nothing the controller didn\'t say', () => {
+    assert.equal(say({ heating: undefined }), 'Heat is on, set to 102°');
+    assert.equal(say({ on: undefined, heating: undefined }), 'The heater’s state isn’t known');
+    assert.equal(Words.item({ kind: 'light', name: 'Light' }, live()).word, 'Not known');
+    assert.equal(Words.item({ kind: 'light', name: 'Light' }, live()).isOn, false);
+    assert.match(say({}, { ...spa, tempF: undefined }), /isn’t being measured/);
+    assert.match(say({ heating: false }, { ...spa, tempF: 102, tempFrom: 1 }), /when water last flowed/);
+  });
+
+  it('never shows an old value as a current one', () => {
+    const old = live({ status: 'old', now: 9e9 });
+    assert.match(Words.water({ ...spa, tempF: 102 }, old), /^From /);
+    assert.equal(Words.item({ ...heater, offAt: 1 }, old).word, 'Was heating');
+    assert.ok(!/turning off/i.test(Words.item({ ...heater, offAt: 1 }, old).small));
+    assert.match(Words.note(old, true)[1], /last values/);
+    assert.match(Words.note(live(), false)[0], /Can’t reach Homebridge/);
+    // Before the first answer there are no last values.
+    assert.ok(!/last values/.test(Words.note({ status: 'starting' }, false)[1]));
+  });
+
+  it('warns of service mode before anything smaller', () => {
+    assert.match(Words.note(live({ service: true, atHome: true }), true)[0], /working on it/);
+    assert.match(Words.note(live({ atHome: true }), true)[0], /Hayward/);
+    assert.equal(Words.note(live(), true), null);
+  });
+
+  it('shows a fire, a pump and a timer in few words', () => {
+    const timed = Words.item({ kind: 'light', on: true, show: 'Emerald', offAt: 60_000 }, live());
+    assert.equal(timed.word, 'On');
+    assert.match(timed.small, /^Emerald, off at /);
+    assert.deepEqual({ ...Words.item({ kind: 'pump', on: true, speed: 55 }, live()) }, { word: 'On', small: '55%', isOn: true });
+    assert.equal(Words.item({ kind: 'pump', doing: 'paused' }, live()).word, 'Paused');
+    const order = Words.itemsOf(live({ items: ['pump', 'fire', 'light', 'heater'].map((kind) => ({ kind, water: 2 })) }), spa);
+    assert.deepEqual([...order].map((i: any) => i.kind), ['heater', 'light', 'fire', 'pump']);
+  });
+
+  it('has the README\'s logo, and loads nothing from elsewhere', () => {
+    const drawing = (file: string) => readFileSync(path.join(__dirname, '..', file), 'utf8').match(/<rect width="512"[\s\S]*?<\/svg>/)![0].replace(/\s+/g, ' ');
+    assert.equal(drawing('pool-page/index.html'), drawing('assets/logo.svg'));
+    for (const file of ['index.html', 'page.css', 'page.js', 'words.js', 'water.js']) assert.ok(!/https?:\/\//.test(read(file)), file);
   });
 });

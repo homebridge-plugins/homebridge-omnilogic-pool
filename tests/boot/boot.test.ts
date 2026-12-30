@@ -177,7 +177,7 @@ for (const version of versions) {
       await hb.waitFor('the pool page is ready');
       await hb.waitFor('tiles in Apple Home');
       const url = `http://127.0.0.1:${port}`;
-      for (const file of ['/', '/page.js', '/page.css']) assert.equal((await fetch(url + file)).status, 200, file);
+      for (const file of ['/', '/page.js', '/words.js', '/water.js', '/page.css', '/inter.woff2', '/icon.png']) assert.equal((await fetch(url + file)).status, 200, file);
       assert.equal((await fetch(`${url}/state`)).status, 401);
       const paired = await fetch(`${url}/pair`, {
         method: 'POST',

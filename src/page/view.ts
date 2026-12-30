@@ -1,4 +1,4 @@
-import { showsForLight } from '../light-shows';
+import { colorOf, showsForLight } from '../light-shows';
 import type { TelemetrySnapshot } from '../omnilogic-api';
 import { fireReason, isServiced } from '../safety';
 import { isLightOff, isWindingDown, saysOn } from '../status';
@@ -24,6 +24,8 @@ export interface PageItem {
   doing?: 'priming' | 'paused' | 'stopping' | 'kept on';
   /** Lights: the color or show it plays. */
   show?: string;
+  /** The color of that, unless it moves: hue 0-360 and saturation 0-100. */
+  color?: [hue: number, saturation: number];
   /** When the plugin turns it off. */
   offAt?: number;
 }
@@ -190,6 +192,7 @@ function lightState(light: LightRef, node: any): Partial<PageItem> {
   const state = inRange(node?.['@_lightState'], 0, 7);
   if (state === undefined) return { on: undefined };
   const id = num(node?.['@_currentShow']);
-  const show = showsForLight(light.type, !!light.v2).find((s) => s.id === id)?.name;
-  return { on: !isLightOff(state), show };
+  const show = showsForLight(light.type, !!light.v2).find((s) => s.id === id);
+  const color = colorOf(show);
+  return { on: !isLightOff(state), show: show?.name, color: color && [color.hue, color.saturation] };
 }
