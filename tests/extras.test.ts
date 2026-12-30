@@ -1,10 +1,12 @@
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import * as path from 'node:path';
 
 import { MSP } from './fake-cloud';
 import {
-  characteristic, cloud, discover, forgetSession, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
+  characteristic, cloud, discover, forgetSession, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, storage, use, write,
 } from './harness';
+import { savedReport } from '../src/support-report';
 
 const MIN = 60_000;
 /** Time passes with a status check every 30 seconds. */
@@ -416,6 +418,36 @@ describe('support report (#50)', () => {
     }
     assert.ok(!report().includes('Smith'));
     assert.equal(count("doesn't know what it is: CSAD"), 1);
+  });
+
+  it('is always ready for the settings page, and says what went wrong last', async () => {
+    const saved = () => savedReport(path.join(storage, 'persist'));
+    assert.deepEqual(saved(), { ok: false });
+    cloud.loginStatus = 401;
+    use();
+    await launch();
+    const text = () => {
+      const s = saved();
+      return s.ok ? s.report : '';
+    };
+    assert.match(text(), /Problem: Hayward rejected[^]*not loaded/);
+    forgetSession();
+    cloud.loginStatus = 200;
+    use();
+    await discover();
+    assert.match(text(), /Relay 1: [^\n]*relayState=0/);
+    assert.doesNotMatch(text(), /Problem|me@example|Waterfall/);
+    cloud.state.relay = 1;
+    await poll();
+    assert.match(text(), /relayState=0/);
+    mock.timers.setTime(Date.now() + 61 * 60_000);
+    await poll();
+    assert.match(text(), /relayState=1/);
+    cloud.faults = Array.from({ length: 9 }, () => ({ status: 503, data: '' }));
+    await poll().catch(() => undefined);
+    assert.match(text(), /Problem: Hayward's service has a problem/);
+    // Only in the log when asked for.
+    assert.equal(count('support report'), 0);
   });
 
   it('comes once while sign-in fails, and in full once it works', async () => {

@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Copy a support report from the settings page.** Open the plugin's settings,
+  then *If something doesn't work*. It leaves out your login, address, names and
+  IDs, and nothing is sent. (#50)
+
+### Fixed
+
+- With a controller address, a restart while Hayward is down for long now finds
+  the controller within about half a minute of it answering, instead of up to
+  five minutes. (#64)
+
 ## [1.2.0-beta.5] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

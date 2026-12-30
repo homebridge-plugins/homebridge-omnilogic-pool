@@ -34,13 +34,13 @@ import { SpilloverAccessory } from './accessories/spillover-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
-import { RefusedError, SignInError } from './errors';
+import { BreakError, RefusedError, SignInError } from './errors';
 import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
 import { F_MAX, F_MIN, fireReason, isServiced, usableRange } from './safety';
 import { spilloverPump } from './spillover';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
 import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
-import { isReportDue, markReportPrinted, supportReport } from './support-report';
+import { isReportDue, markReportPrinted, saveReport, supportReport } from './support-report';
 import { version } from './version';
 
 const ALARM_GAP_MS = 10 * 60_000;
@@ -55,6 +55,9 @@ const SENSORS = new Set<AccessoryContext['kind']>([
 
 /** Equipment IDs to hide don't apply to these. */
 const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillover']);
+
+/** Not at every reading, which would wear out an SD card. */
+const REPORT_EVERY_MS = 60 * 60_000;
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -326,30 +329,36 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 
   private printedProblem = false;
+  private reportSavedAt = 0;
 
-  /** The full report, or what went wrong if the pool can't be loaded. */
-  private printReport(problem?: string): void {
+  /** Keep the latest report for the settings page. */
+  private makeReport(problem?: string): string {
+    const report = supportReport({
+      versions: {
+        plugin: version,
+        Homebridge: this.hbApi.serverVersion,
+        'Node.js': process.versions.node,
+        system: `${process.platform} ${process.arch}`,
+      },
+      config: this.config,
+      topology: this.topology,
+      telemetry: this.latestTelemetry,
+      recent: this.api.recent,
+      problem,
+    });
+    saveReport(this.hbApi.user.persistPath(), report);
+    this.reportSavedAt = Date.now();
+    return report;
+  }
+
+  /** Once, if the owner asked for it. With `problem`, the pool can't be loaded. */
+  private printReport(report: string, problem?: string): void {
     const folder = this.hbApi.user.persistPath();
     if (!isReportDue(folder, !!this.config.printSupportReport, problem !== undefined)) return;
     if (problem !== undefined && this.printedProblem) return;
     this.printedProblem = problem !== undefined;
     markReportPrinted(folder, problem !== undefined);
-    this.realLog.info(
-      '\n' +
-        supportReport({
-          versions: {
-            plugin: version,
-            Homebridge: this.hbApi.serverVersion,
-            'Node.js': process.versions.node,
-            system: `${process.platform} ${process.arch}`,
-          },
-          config: this.config,
-          topology: this.topology,
-          telemetry: this.latestTelemetry,
-          recent: this.api.recent,
-          problem,
-        }),
-    );
+    this.realLog.info(`\n${report}`);
   }
 
   scheduleTelemetryRefresh(): void {
@@ -394,6 +403,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         log.warn(
           `OmniLogic: could not get the latest pool status. ${err.message} Tiles show No Response if this lasts more than about two minutes.`,
         );
+        this.makeReport(err.message);
       }
       throw err;
     }
@@ -404,6 +414,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.info('OmniLogic: pool status is up to date again.');
     }
     this.broadcast(snap);
+    if (this.topology && Date.now() - this.reportSavedAt >= REPORT_EVERY_MS) this.makeReport();
     // Not awaited: slow alarms must not hold up the pool status.
     void this.checkAlarms();
   }
@@ -428,17 +439,24 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
    */
   private discoverWithBackoff(): void {
     let attempt = 0;
+    let saidBreak = false;
     const run = async () => {
       if (this.shuttingDown) return;
       try {
         await this.discover();
       } catch (err: any) {
         if (this.shuttingDown) return;
-        const delay = Math.max(
-          Math.min(5_000 * 2 ** attempt, 300_000),
-          err.retryInMs ?? 0,
-        );
-        attempt += 1;
+        // Only the controller is asked during a break, so it can be often.
+        const isBreak = err instanceof BreakError;
+        const delay = isBreak
+          ? err.retryInMs!
+          : Math.max(Math.min(5_000 * 2 ** attempt, 300_000), err.retryInMs ?? 0);
+        if (isBreak && saidBreak) {
+          this.retryTimer = setTimeout(run, delay);
+          return;
+        }
+        saidBreak = isBreak;
+        if (!isBreak) attempt += 1;
         // Sign-in problems need the owner, so they show even with logs off.
         const log = err instanceof SignInError ? this.realLog : this.log;
         log.error(
@@ -449,7 +467,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
               : ` Trying again in ${Math.round(delay / 1000)} seconds.`),
         );
         // One failed try at startup says little; wait for the full report.
-        if (err instanceof SignInError || attempt >= 3) this.printReport(err.message);
+        const report = this.makeReport(err.message);
+        if (err instanceof SignInError || attempt >= 3) this.printReport(report, err.message);
         this.retryTimer = setTimeout(run, delay);
       }
     };
@@ -475,7 +494,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.nameNewTiles(desired);
     this.syncAccessories(desired, all.map((c) => c.ctx));
     this.logSummary(desired, topology);
-    this.printReport();
+    this.printReport(this.makeReport());
     this.logUnavailableShows();
     this.logOffTimers();
     this.startPolling();

@@ -21,6 +21,9 @@ export class RefusedError extends HaywardError {}
 /** An answer came that makes no sense. With `outage`, it isn't even Hayward's kind. */
 export class UnreadableError extends HaywardError {}
 
+/** Hayward asked for a long break and the home network doesn't work either. Worth another look soon. */
+export class BreakError extends HaywardError {}
+
 /** The account can't be used right now. Logged even with logs off. */
 export class SignInError extends HaywardError {}
 
