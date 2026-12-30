@@ -242,6 +242,13 @@ describe('the page server in the packed plugin', () => {
     assert.match(output(), /^(Incoming Request: \/find\n){4}$/);
   });
 
+  it('shows the same logo as the README', () => {
+    const drawing = (file: string) => fs.readFileSync(file, 'utf8')
+      .match(/<svg[^>]*viewBox="0 0 512 512"[^]*<\/svg>/)![0]
+      .replace(/^<svg[^>]*>|<\/svg>$|<title[^]*<\/title>/g, '').replace(/\s*\n\s*/g, '');
+    assert.equal(drawing('homebridge-ui/public/index.html'), drawing('assets/logo.svg'));
+  });
+
   it('checks a controller address without repeating it, and never needs one', async () => {
     const { child, next, output, ended } = open();
     await next();
