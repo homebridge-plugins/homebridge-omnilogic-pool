@@ -1339,7 +1339,9 @@ describe('which tap was last (#65)', () => {
 
   it('a mistake in the theme code costs no other tile, and "off" still works', async () => {
     await start(flip(5), { isDown: false });
-    const { ThemeBook } = await import('../src/local/themes');
+    // The class that the plugin itself uses. On Node 20, import() makes a second one here.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ThemeBook } = require('../src/local/themes') as typeof import('../src/local/themes');
     const oops = () => {
       throw new Error('oops');
     };
