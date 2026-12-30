@@ -181,11 +181,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
   }
 
+  private unknownStates = 0;
+
   /** Say once that service mode can't be recognized. */
   private checkServiceState(snap: TelemetrySnapshot): void {
     const state = snap.byId.get(0)?.['@_state'];
     const isKnown = /^[0-4]$/.test(String(state ?? ''));
-    if (isKnown || this.saidUnknownState) return;
+    this.unknownStates = isKnown ? 0 : this.unknownStates + 1;
+    // One reply can leave it out.
+    if (this.unknownStates < 2 || this.saidUnknownState) return;
     this.saidUnknownState = true;
     this.log.warn(
       `OmniLogic: the controller ${state ? "reports a state this plugin doesn't know" : "doesn't report its state"}, so the plugin can't tell when it is in service mode. Cut the power before anyone works on the equipment.`,
@@ -300,10 +304,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     if (this.refreshTimer) return;
     this.refreshTimer = setTimeout(() => {
       this.refreshTimer = null;
-      if (Date.now() < this.askedToWaitUntil) return;
       // One already under way may have started before the command.
       const earlier = this.refreshing ?? Promise.resolve();
-      earlier.catch(() => undefined).then(() => this.refreshTelemetry()).catch((err) => {
+      earlier.catch(() => undefined).then(() => {
+        if (Date.now() >= this.askedToWaitUntil) return this.refreshTelemetry();
+      }).catch((err) => {
         this.log.debug('OmniLogic post-set refresh failed:', err.message);
       });
     }, 1500);
@@ -327,7 +332,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         Math.min(this.pollSeconds * 1000 * 2 ** this.pollFailures, 300_000);
       this.pollFailures += 1;
       this.pollNotBefore = Date.now() + wait;
-      if (err.retryInMs) this.askedToWaitUntil = this.pollNotBefore;
+      // For sign-in, the session keeps to its own waits.
+      if (err.retryInMs && !(err instanceof SignInError)) this.askedToWaitUntil = this.pollNotBefore;
       // Say it once per outage, not on every poll.
       if (!this.telemetryFailing) {
         this.telemetryFailing = true;
@@ -870,7 +876,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, ${
           a.context?.mspSystemId === this.mspSystemId
             ? HAS_OWN_SETTING.has(a.context.kind)
-              ? 'turn it off in the plugin settings'
+              ? `turn it off in the plugin settings${a.context.kind === 'spillover' ? ' (spilloverIds in config.json)' : ''}`
               : `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
             : 'remove it under Remove Individual Accessories in the Homebridge settings, because it belongs to another pool'
         }.`,

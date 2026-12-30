@@ -256,6 +256,52 @@ describe('sign-in (#41)', () => {
     assert.ok(asked() > before);
   });
 
+  it('keeps to a wait that arrives while a tap is waiting for its status', async () => {
+    await launch();
+    const asked = () => cloud.reads.filter((r) => r === 'GetTelemetryData').length;
+    await pass(20_000);
+    cloud.delay = (n) => (n === 'GetTelemetryData' ? 5000 : 0);
+    const before = asked();
+    const answer = cloud.answer.bind(cloud);
+    let refused = 0;
+    cloud.answer = async (config) => {
+      const reply = await answer(config);
+      return config.data.includes('GetTelemetryData') && !refused++ ? { ...reply, status: 429, data: '' } : reply;
+    };
+    cloud.retryAfter = '600';
+    while (cloud.inFlight === 0) await pass(1000, 1000);
+    await pass(1000, 1000);
+    await write('Waterfall', 'Switch', 'On', true);
+    await pass(MIN, 1000);
+    assert.equal(asked() - before, 1);
+  });
+
+  it('reads the status again right after a tap that works, once sign-in is back', async () => {
+    await launch();
+    forgetSession();
+    cloud.validToken = 'new';
+    cloud.loginStatus = 503;
+    cloud.refreshStatus = 503;
+    await pass(20 * MIN, 5000);
+    cloud.loginStatus = 200;
+    cloud.refreshStatus = 200;
+    cloud.token = 'new';
+    const asked = () => cloud.reads.filter((r) => r === 'GetTelemetryData').length;
+    let before = asked();
+    for (let i = 0; i < 60; i++) {
+      before = asked();
+      try {
+        await write('Waterfall', 'Switch', 'On', true);
+        break;
+      } catch {
+        await pass(5000, 5000);
+      }
+    }
+    assert.equal(cloud.sent.length, 1);
+    await pass(10_000, 1000);
+    assert.ok(asked() > before);
+  });
+
   it('asks less and less often while Hayward is down, and at least every 5 minutes', async () => {
     await launch();
     const times: number[] = [];

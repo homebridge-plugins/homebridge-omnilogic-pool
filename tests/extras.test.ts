@@ -102,6 +102,16 @@ describe('chlorinator commands (#53)', () => {
     await wait(MIN);
     assert.equal(count("doesn't report whether it is on"), 1);
   });
+
+  it('does not go on showing "on" when it stops saying so', async () => {
+    cloud.state.chlorinator = 1;
+    await discover();
+    assert.equal(await read('Chlorinator', 'Switch', 'On'), true);
+    const telemetry = cloud.telemetry.bind(cloud);
+    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, '$1 enable=""');
+    await poll();
+    await assert.rejects(read('Chlorinator', 'Switch', 'On'));
+  });
 });
 
 describe('turn off after a set time (#61)', () => {
@@ -323,6 +333,20 @@ describe('Pool Needs Attention (#55)', () => {
     restart({ showPoolAlert: true });
     await launch();
     await wait(MIN);
+    await assert.rejects(contact());
+  });
+
+  it('still says open after a restart while the alarms are not known', async () => {
+    cloud.alarms = 1;
+    await start();
+    await wait(MIN);
+    assert.equal(await contact(), 1);
+    cloud.alarmsDown = true;
+    restart({ showPoolAlert: true });
+    await launch();
+    await wait(MIN);
+    assert.equal(await contact(), 1);
+    await wait(75 * MIN);
     await assert.rejects(contact());
   });
 

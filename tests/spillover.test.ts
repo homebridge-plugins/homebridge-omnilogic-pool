@@ -2,7 +2,7 @@ import { beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MSP } from './fake-cloud';
-import { cloud, discover, idle, launch, logged, names, poll, pushed, restart, use, write } from './harness';
+import { cloud, discover, idle, launch, logged, names, poll, pushed, read, restart, use, write } from './harness';
 
 const LIMITS = '<Filter-Type>FMT_VARIABLE_SPEED_PUMP</Filter-Type><Min-Pump-Speed>30</Min-Pump-Speed><Max-Pump-Speed>80</Max-Pump-Speed>';
 const pool = (supports = 'yes', filter = LIMITS) =>
@@ -137,12 +137,80 @@ describe('Spillover (#59)', () => {
     assert.ok(speeds().length >= 2);
   });
 
+  const TIMER = { ...ON, offTimers: [{ equipmentId: 1, minutes: 30 }] };
+  const pass = async (minutes: number) => {
+    for (let i = 0; i < minutes * 4; i++) {
+      mock.timers.tick(15_000);
+      await idle(12);
+    }
+  };
+
+  it('keeps its timer while the pump is suspended', async () => {
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(0, 3, 5);
+    cloud.filterState = 7;
+    await pass(15);
+    cloud.filterState = null;
+    pump(80, 3, 12);
+    await pass(20);
+    assert.equal(speeds().at(-1), '0');
+  });
+
+  it('keeps its timer when the pump runs but the valve does not follow', async () => {
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(80, 1, 11);
+    await pass(32);
+    assert.equal(shows(), false);
+    assert.equal(speeds().at(-1), '0');
+  });
+
+  it('ends its timer when spillover was on and is turned off elsewhere', async () => {
+    use(TIMER);
+    await launch();
+    await set(true);
+    pump(80, 3, 12);
+    await pass(3);
+    pump(50, 1, 11);
+    await pass(40);
+    assert.ok(!speeds().includes('0'));
+  });
+
+  for (const [how, more] of [['disappear', ''], ['are empty', 'valvePosition="" whyFilterIsOn=""']]) {
+    it(`shows No Response, not an old state, when the fields ${how}`, async () => {
+      pump(50, 3, 12);
+      await start();
+      assert.equal(await read(TILE, 'Switch', 'On'), true);
+      cloud.filterMore = more;
+      await poll();
+      await assert.rejects(read(TILE, 'Switch', 'On'));
+    });
+  }
+
+  it('does not complain while the valve turns', async () => {
+    await start();
+    await set(true);
+    pump(0, undefined, 6);
+    await poll();
+    assert.equal(logged("doesn't report whether it is on").length, 0);
+  });
+
+  it('is a guess until the first status, so it shows No Response', async () => {
+    pump(0);
+    await start();
+    await assert.rejects(read(TILE, 'Switch', 'On'));
+  });
+
   it('keeps its tile when a reply leaves spillover out, and removes it when unticked', async () => {
     await start();
     cloud.msp = MSP;
     restart(ON);
     await discover();
     assert.ok(names().includes(TILE));
+    assert.equal(logged('spilloverIds in config.json').length, 1);
     restart({});
     await discover();
     assert.ok(!names().includes(TILE));

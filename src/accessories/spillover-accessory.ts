@@ -1,7 +1,7 @@
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { Deadline } from '../settings';
-import { isSpillingOver } from '../spillover';
-import { isEquipmentOn, pumpSpeedToUse, SwitchAccessory } from './switch-accessory';
+import { isSpillingOver, isValveTurning } from '../spillover';
+import { isEquipmentOn, pumpSpeedToUse, saysOn, SwitchAccessory } from './switch-accessory';
 
 /**
  * Water spilling from the spa into the pool. Not yet confirmed on a real pool,
@@ -9,6 +9,8 @@ import { isEquipmentOn, pumpSpeedToUse, SwitchAccessory } from './switch-accesso
  */
 export class SpilloverAccessory extends SwitchAccessory {
   private saidStatus = '';
+  /** Whether it was reported on since the last "on" from Apple Home. */
+  private seenOn = false;
 
   /** The pump reports it. */
   protected telemetryNode(snap: TelemetrySnapshot): any | undefined {
@@ -22,7 +24,9 @@ export class SpilloverAccessory extends SwitchAccessory {
     this.logStatus(node);
     const isOn = isSpillingOver(node, isEquipmentOn(node));
     if (isOn === undefined) {
-      if (node['@_valvePosition'] === undefined) this.reportUnconfirmed();
+      if (isValveTurning(node)) return;
+      this.reportUnconfirmed();
+      this.on.known = false;
       return;
     }
     if (this.on.report(isOn)) {
@@ -35,10 +39,17 @@ export class SpilloverAccessory extends SwitchAccessory {
 
   protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
     const node = this.telemetryNode(snap);
-    return node && isSpillingOver(node, isEquipmentOn(node));
+    const isRunning = saysOn(node);
+    if (isRunning === undefined) return undefined;
+    const isOn = isSpillingOver(node, isRunning);
+    if (isOn) this.seenOn = true;
+    // Apple Home may have started this pump without the valve following. That
+    // isn't "off", or its timer would end and leave the pump running.
+    return isOn === false && isRunning && !this.seenOn ? undefined : isOn;
   }
 
   protected send(speed: number, deadline: Deadline): Promise<void> {
+    if (speed > 0) this.seenOn = false;
     return this.platform.api.setSpillover(
       this.ctx.mspSystemId,
       this.ctx.bowId,

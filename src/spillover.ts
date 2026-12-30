@@ -25,13 +25,17 @@ export function spilloverPump(
   return { pump };
 }
 
+export function isValveTurning(pump: any): boolean {
+  return Number(pump?.['@_whyFilterIsOn']) === VALVE_IS_TURNING;
+}
+
 /** From the pump's status. Undefined while the valve turns, or if it doesn't say. */
 export function isSpillingOver(pump: any, isRunning: boolean): boolean | undefined {
   if (!pump) return undefined;
   const [valve, reason] = [pump['@_valvePosition'], pump['@_whyFilterIsOn']].map(
     (v) => (v === undefined || v === '' ? undefined : Number(v)),
   );
-  if (reason === VALVE_IS_TURNING) return undefined;
+  if (isValveTurning(pump)) return undefined;
   if (valve === undefined && reason === undefined) return undefined;
   return (
     isRunning &&

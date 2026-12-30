@@ -203,6 +203,7 @@ describe('service mode (#43)', () => {
     it(`does not block anything when the state is "${state}"`, async () => {
       cloud.backyardState = state;
       await discover();
+      assert.equal(logged("can't tell when it is in service mode").length, 0);
       await poll();
       await write('Waterfall', 'Switch', 'On', true);
       assert.equal(cloud.sent.length, 1);

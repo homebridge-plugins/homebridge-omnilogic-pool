@@ -555,6 +555,8 @@ describe('plain messages (#34)', () => {
   });
 
   it('says when the settings are empty, even with logs off', () => {
+    makePlatform({ disableLogs: true, offTimers: [{ equipmentId: 1, minutes: 9999 }] });
+    assert.ok(logs.some((l) => l.includes('ignoring a timer to turn something off')));
     makePlatform({ disableLogs: true, password: '' });
     assert.match(logs.join(), /enter your OmniLogic email and password/);
   });

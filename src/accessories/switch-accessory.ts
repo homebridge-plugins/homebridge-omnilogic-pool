@@ -69,6 +69,7 @@ export class SwitchAccessory extends BaseAccessory {
     if (!node) return;
     if (this.ctx.kind === 'chlorinator' && (node['@_enable'] ?? '') === '') {
       this.reportUnconfirmed();
+      this.on.known = false;
       return;
     }
     this.pumpSpeed = pumpSpeedToUse(node) ?? this.pumpSpeed ?? 100;
