@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Tested on a simulated controller, not on real pool equipment.
+## [1.2.0-beta.2] - 2026-12-30
+
+**A test version.** Tested on a simulated controller, not on real pool
+equipment.
 
 ### Added
 
