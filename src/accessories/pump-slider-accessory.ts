@@ -85,7 +85,7 @@ export class PumpSliderAccessory extends BaseAccessory {
     if (!this.on.value) this.offTimer.start();
     await Promise.all([
       this.applySet(`${this.ctx.name} speed`, this.speed, speed, () => this.queue(speed)),
-      this.on.set(true, () => this.queue(speed)),
+      this.alsoOn(this.on, () => this.queue(speed)),
     ]);
     this.publish();
   }
@@ -93,7 +93,7 @@ export class PumpSliderAccessory extends BaseAccessory {
   /** Goes ahead of everything, and cancels a speed that hasn't been sent yet. */
   protected async turnOff(): Promise<void> {
     this.wanted = null;
-    const { starts } = this.offTimer;
+    const starts = this.offTimerMark();
     await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
       this.send(0, deadline),
       true,

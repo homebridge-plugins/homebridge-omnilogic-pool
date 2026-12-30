@@ -150,6 +150,57 @@ describe('a timer never forgets equipment that is on', () => {
     assert.ok(!names().includes('Pool Heater'));
   });
 
+  for (const together of [true, false]) {
+    it(`when its tile is hidden and its timer removed ${together ? 'together' : 'later, with Hayward down'}`, async () => {
+      await heaterFor(60);
+      if (!together) {
+        restart({ ...timer(3, 60), hideEquipmentIds: [3] });
+        await launch();
+        cloud.faults = Array(3).fill({ status: 503, data: '' });
+      }
+      restart({ hideEquipmentIds: [3] });
+      await launch();
+      await wait(6 * MIN);
+      assert.ok(offs() >= 1);
+      cloud.state.heater = 'no';
+      await wait(5 * MIN);
+      assert.ok(!names().includes('Pool Heater'));
+    });
+  }
+
+  it('when it is hidden, but gives up on equipment that is gone and refuses', async () => {
+    await heaterFor(60);
+    editTelemetry((xml) => xml.replace(/<VirtualHeater[^>]*>/, ''));
+    cloud.msp = MSP.replace('<Heater><System-Id>3</System-Id></Heater>', '');
+    cloud.setStatus = 5;
+    restart({ ...timer(3, 60), hideEquipmentIds: [3] });
+    await launch();
+    await wait(120 * MIN);
+    assert.equal(offs(), 6);
+    assert.equal(logged('has not confirmed that it is off').length, 1);
+    assert.ok(!names().includes('Pool Heater'));
+  });
+
+  it('when "off" may have arrived before an unanswered "on"', async () => {
+    await start(timer(3, 10));
+    cloud.delay = (n) => (n === 'SetHeaterEnable' ? 4_000 : 0);
+    const taps = [heat(1)];
+    await idle(20);
+    mock.timers.tick(1_000);
+    taps.push(heat(0));
+    for (let i = 0; i < 8; i++) {
+      await idle(20);
+      mock.timers.tick(1_000);
+    }
+    await Promise.allSettled(taps);
+    cloud.delay = () => 0;
+    cloud.sent = [];
+    await wait(45_000, 15_000);
+    cloud.state.heater = 'yes';
+    await wait(11 * MIN);
+    assert.ok(offs() >= 1);
+  });
+
   it('when a scene sets a temperature that is refused', async () => {
     await start(timer(3, 10));
     cloud.faults = [{ status: 200, data: status(5) }];
@@ -354,6 +405,20 @@ describe('alerts tell the truth', () => {
     assert.deepEqual(seen, [1, 0, 1]);
   });
 
+  it('Pool Needs Attention gives no all-clear after a service while an alarm may remain', async () => {
+    cloud.alarms = 1;
+    await start({ showPoolAlert: true });
+    await wait(2 * MIN);
+    cloud.alarmsRefused = true;
+    await wait(30 * MIN);
+    for (const state of ['2', '1']) {
+      cloud.backyardState = state;
+      await wait(2 * MIN);
+    }
+    assert.equal(alert(), 1);
+    assert.equal(logged('nothing is reported any more').length, 0);
+  });
+
   it('Pool Needs Attention stays open for an alarm once the list fails', async () => {
     cloud.alarms = 1;
     await start({ showPoolAlert: true });
@@ -420,6 +485,18 @@ describe('a light does what the owner sees', () => {
     assert.equal(pushed('Pool Light', 'Lightbulb', 'On'), true);
     assert.equal(cloud.sent.length, 1);
     assert.ok(offAt('Pool Light'));
+  });
+
+  it('a refused brightness fails the way Apple Home expects', async () => {
+    await v2();
+    cloud.setStatus = 5;
+    // HAP turns any other error into this too, but prints it with its stack.
+    const printed = mock.method(console, 'log');
+    const error = mock.method(console, 'error');
+    await assert.rejects(bulb('Brightness', 60));
+    assert.equal(printed.mock.callCount() + error.mock.callCount(), 0);
+    printed.mock.restore();
+    error.mock.restore();
   });
 
   it('a color or brightness just after "off" leaves it off', async () => {

@@ -195,7 +195,7 @@ export class LightAccessory extends BaseAccessory {
       this.offTimer.start();
     }
     this.offAskedAt = on ? -Infinity : Date.now();
-    const { starts } = this.offTimer;
+    const starts = this.offTimerMark();
     await this.applySet(this.ctx.name, this.on, on, () =>
       this.request({ on }),
     );
@@ -218,7 +218,7 @@ export class LightAccessory extends BaseAccessory {
     const send = () => this.request(isOff ? { on: true, brightness } : { brightness });
     await Promise.all([
       this.applySet(`${this.ctx.name} brightness`, this.brightness, brightness, send),
-      isOff && this.on.set(true, send),
+      isOff && this.alsoOn(this.on, send),
     ]);
     this.publish();
   }
@@ -270,7 +270,7 @@ export class LightAccessory extends BaseAccessory {
       this.applySet(`${this.ctx.name} show "${show.name}"`, this.show, show.id, () =>
         this.request(change),
       ),
-      this.on.set(true, () => this.request(change)),
+      this.alsoOn(this.on, () => this.request(change)),
     ]);
   }
 

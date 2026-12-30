@@ -102,7 +102,7 @@ export class SwitchAccessory extends BaseAccessory {
     if (on) this.requireReady();
     const command = on ? this.onValue() : 0;
     if (on) this.offTimer.start();
-    const { starts } = this.offTimer;
+    const starts = this.offTimerMark();
     await this.runApiSet(this.ctx.name, this.on, on, (deadline) =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,

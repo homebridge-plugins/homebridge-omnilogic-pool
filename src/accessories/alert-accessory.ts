@@ -129,7 +129,10 @@ export class PoolAlertAccessory extends AlertAccessory {
     // Without the alarms, only the end of a service can be told.
     const isOver = reason === null && this.ctx.alertForService;
     const isWrong = isOver ? false : reason === null ? null : !!reason;
-    if (reason) this.accessory.context.alertForService = !count;
+    if (count) this.accessory.context.alertForService = undefined;
+    else if (reason && (count === 0 || !this.ctx.alertOpen)) {
+      this.accessory.context.alertForService = true;
+    }
     this.sameChecks = isWrong === this.last ? this.sameChecks + 1 : 1;
     this.last = isWrong;
     if (isWrong === null || this.sameChecks < 2 || this.ctx.alertOpen === isWrong) return;

@@ -3,6 +3,7 @@ import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { OptimisticValue } from './optimistic-value';
+import { RefusedError } from '../errors';
 import { OffTimer, TimerHost } from './off-timer';
 import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
 
@@ -85,7 +86,9 @@ export abstract class BaseAccessory {
     return {
       name: () => this.ctx.name,
       log: () => this.platform.log,
-      minutes: () => this.platform.offAfterMinutes(this.ctx.equipmentId),
+      // Hiding a tile can go together with removing its timer.
+      minutes: () =>
+        this.leaving ? 1 : this.platform.offAfterMinutes(this.ctx.equipmentId),
       offAt: () => this.ctx.offAt,
       setOffAt: (at) => {
         if (this.ctx.offAt === at) return;
@@ -93,6 +96,11 @@ export abstract class BaseAccessory {
         this.save();
       },
       turnOff: () => this.turnOff(),
+      isHopeless: () =>
+        this.leaving &&
+        this.wasRefused &&
+        !!this.lastSnap &&
+        !this.telemetryNode(this.lastSnap),
     };
   }
 
@@ -101,7 +109,21 @@ export abstract class BaseAccessory {
     if (!this.removed) this.platform.hbApi.updatePlatformAccessories([this.accessory]);
   }
 
+  private wasRefused = false;
+
+  /**
+   * Take this before sending "off", for offAccepted(). While another command
+   * has no answer yet, the two could arrive in the wrong order, so that "off"
+   * proves nothing and the timer keeps running.
+   */
+  protected offTimerMark(): number {
+    return this.running ? -1 : this.offTimer.starts;
+  }
+
   checkOffTimer(): void {
+    // Not known yet whether its tile was hidden, which decides what to do.
+    const isUnclear = !this.ctx.checked && !this.leaving;
+    if (isUnclear && this.platform.offAfterMinutes(this.ctx.equipmentId) === undefined) return;
     this.offTimer.check();
   }
 
@@ -299,6 +321,13 @@ export abstract class BaseAccessory {
     );
   }
 
+  /** For a command that also turns it on. Its failure is logged elsewhere. */
+  protected async alsoOn(on: OptimisticValue<boolean>, send: () => Promise<void>): Promise<void> {
+    await on.set(true, send).catch(() => {
+      throw this.noResponse();
+    });
+  }
+
   /** runApiSet for accessories that do their own queueing. */
   protected async applySet<T>(
     label: string,
@@ -309,6 +338,7 @@ export abstract class BaseAccessory {
     try {
       await target.set(value, send);
     } catch (err: any) {
+      this.wasRefused = err instanceof RefusedError;
       const level = this.offTimer.isRetrying ? 'debug' : 'error';
       this.platform.log[level](`${label} failed:`, err.message);
       this.publish();
