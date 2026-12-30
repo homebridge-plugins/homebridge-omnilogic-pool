@@ -1,0 +1,35 @@
+<link rel="stylesheet" href="page.css">
+
+<main id="simple">
+  <form id="login">
+    <p>Sign in with the email and password you use in the OmniLogic app.</p>
+    <div class="mb-3">
+      <label for="email" class="form-label">Email</label>
+      <input id="email" class="form-control" type="email" autocomplete="off" autocapitalize="none" spellcheck="false">
+    </div>
+    <div class="mb-3">
+      <label for="password" class="form-label">Password</label>
+      <input id="password" class="form-control" type="password" autocomplete="new-password" aria-describedby="password-help">
+      <div id="password-help" class="hint">Homebridge keeps this in plain text in its config.json file, so keep that file private.</div>
+    </div>
+    <button id="find" class="btn btn-primary" type="submit">Find my pool</button>
+  </form>
+
+  <div id="message" role="status"></div>
+  <section id="found" aria-labelledby="count" hidden></section>
+
+  <section id="next" aria-labelledby="next-title">
+    <h2 id="next-title">Next steps</h2>
+    <ol id="steps"></ol>
+  </section>
+
+  <button id="all" class="btn btn-link px-0" type="button">All settings</button>
+  <p class="hint">Unofficial. Not made or endorsed by Hayward.</p>
+</main>
+
+<div id="full" hidden>
+  <p class="mb-0">All settings. Press Done at the bottom, then Save.</p>
+</div>
+
+<script src="choices.js"></script>
+<script src="page.js"></script>

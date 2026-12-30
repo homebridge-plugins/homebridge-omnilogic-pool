@@ -19,6 +19,8 @@ export interface SignInHistory {
   key: string;
   count: number;
   at: number;
+  /** When each of the last ones was, whatever the password. Settings page only. */
+  recent?: number[];
 }
 
 const SKEW_MS = 5 * 60 * 1000;
@@ -41,9 +43,10 @@ export class TokenStore {
   constructor(
     storageDir: string,
     private readonly log: Logger,
+    prefix = 'omnilogic',
   ) {
-    this.filePath = path.join(storageDir, 'omnilogic-token.json');
-    this.historyPath = path.join(storageDir, 'omnilogic-signin.json');
+    this.filePath = path.join(storageDir, `${prefix}-token.json`);
+    this.historyPath = path.join(storageDir, `${prefix}-signin.json`);
   }
 
   async load(forUsername: string): Promise<CachedToken | null> {

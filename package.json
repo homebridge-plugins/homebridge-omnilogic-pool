@@ -55,6 +55,7 @@
     "prepublishOnly": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {
+    "@homebridge/plugin-ui-utils": "^1.0.3",
     "axios": "^1.18.1",
     "fast-xml-parser": "^5.12.2"
   },
@@ -71,6 +72,7 @@
   },
   "files": [
     "dist",
+    "homebridge-ui",
     "config.schema.json",
     "CHANGELOG.md"
   ]

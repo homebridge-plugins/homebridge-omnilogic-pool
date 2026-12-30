@@ -2,6 +2,7 @@
   "pluginAlias": "OmniLogicPool",
   "pluginType": "platform",
   "singular": true,
+  "customUi": true,
   "headerDisplay": "Sign in with the email and password you use in the OmniLogic app. No controller IP address is needed. This is an unofficial plugin, not made or endorsed by Hayward.",
   "footerDisplay": "For help, file an issue at https://github.com/kzaky/OmniLogic/issues.",
   "schema": {

@@ -32,9 +32,9 @@ You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
 
 1. In Homebridge, open **Plugins** and search for **Hayward OmniLogic Pool**.
 2. Install it. For a beta, open the plugin's menu and choose **Manage Version**.
-3. Enter your OmniLogic email and password, then save. If Homebridge offers a
-   **child bridge**, accept it: a problem with one plugin then can't slow down
-   the others.
+3. Enter your OmniLogic email and password. Press **Find my pool** to check them
+   and see your equipment, then save. If Homebridge offers a **child bridge**,
+   accept it: a problem with one plugin then can't slow down the others.
 4. Restart Homebridge when it asks.
 5. If you chose a child bridge, add it in Apple Home: in Homebridge, open the
    plugin's menu, show the child bridge's QR code, and scan it with the Home
@@ -96,8 +96,9 @@ get a switch for each.
 
 ## Settings
 
-Only the email and password are needed. The rest are in the plugin's settings,
-or in `config.json` under the platform `OmniLogicPool`.
+Only the email and password are needed. To choose what appears, open the plugin's
+settings, press **Find my pool**, then **Change what appears**. Everything below is
+under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -110,7 +111,7 @@ or in `config.json` under the platform `OmniLogicPool`.
 | `exposePumps` | `true` | Show pumps |
 | `pumpSliderEquipmentIds` | `[]` | Variable-speed pumps to show with a speed slider |
 | `exposeRelays` | `true` | Show waterfalls and other relays |
-| `exposeChlorinator` | `true` | Show the chlorinator |
+| `exposeChlorinator` | `true` | Show the chlorinator. New setups made on the settings page start with it off |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none` |
 | `showAirTemperature` | `false` | Show the air temperature |
 | `showSpaReady` | `false` | Add the Spa Ready sensor |
@@ -134,6 +135,8 @@ the plugin starts.
 - Homebridge stores your password in plain text in `config.json`, as it does for
   every plugin. Keep that file private.
 - The plugin talks only to Hayward, over HTTPS, and collects nothing.
+- **Find my pool** signs in separately and only reads. It never changes your pool
+  or the plugin's saved session.
 - Its log hides your login, address and site, and any value from Hayward it
   doesn't recognize. It does list your equipment by name and Equipment ID. Read
   a log before you post it.

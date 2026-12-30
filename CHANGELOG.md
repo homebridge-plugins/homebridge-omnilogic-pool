@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Pick a light's color on the color wheel, or ask Siri for it.** These lights
   have a fixed set of colors, so you get the closest one your light has. It
   never starts a moving show by accident. (#19)
+- **A new settings page.** Enter your email and password, press **Find my pool**,
+  and see your equipment before you save. (#47)
+- **Tick what appears in Apple Home** instead of copying Equipment IDs. The page
+  warns you before it removes a tile you use, and lists the shows your lights
+  have. New setups made here start with the chlorinator off. (#48)
 - **Turn things off by themselves.** Set a time for any light, pump, heater or
   relay. The timer survives a restart, and a failed "off" is tried again. (#61)
 - **Spa Ready,** a sensor that opens when the spa reaches your temperature, so
