@@ -410,6 +410,8 @@ export class OmniLogicApi {
       return { status: resp.status, body: text };
     } catch (err: any) {
       const detail = err?.code || err?.message || 'unknown error';
+      // No `cause`: the axios error carries the session token in its headers.
+      // eslint-disable-next-line preserve-caught-error
       throw new Error(`OmniLogic ${name} transport error: ${detail}`);
     }
   }
