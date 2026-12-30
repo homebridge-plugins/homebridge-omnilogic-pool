@@ -34,12 +34,14 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      - run: npm install --no-save homebridge@${{ matrix.homebridge }}
-      - name: Show versions
-        run: node -p "process.version + ', Homebridge ' + JSON.parse(fs.readFileSync('node_modules/homebridge/package.json')).version"
       - run: npm run lint
-      - run: npm run test
+      # Built as a release is built, with the Homebridge in the lock file.
       - run: npm run build
+      - name: Test with Homebridge ${{ matrix.homebridge }}
+        run: |
+          npm install --no-save homebridge@${{ matrix.homebridge }}
+          node -p "process.version + ', Homebridge ' + JSON.parse(fs.readFileSync('node_modules/homebridge/package.json')).version"
+          npm run test
       - run: npm audit --omit=dev --audit-level=high
       - name: Start the packed plugin in real Homebridge
         env:
