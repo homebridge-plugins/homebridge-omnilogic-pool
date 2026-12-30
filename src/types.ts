@@ -23,6 +23,8 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   hideEquipmentIds?: number[];
   /** Variable-speed pumps to show with a speed slider. */
   pumpSliderEquipmentIds?: number[];
+  /** IDs of the pools or spas that get a spillover switch. */
+  spilloverIds?: number[];
   showAirTemperature?: boolean;
   /** A contact sensor that opens when the spa reaches its temperature. */
   showSpaReady?: boolean;
@@ -46,7 +48,7 @@ export interface ReportedFacts {
 }
 
 export interface AccessoryContext {
-  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert';
+  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert' | 'spillover';
   mspSystemId: number;
   bowId: number;
   equipmentId: number;
@@ -65,6 +67,8 @@ export interface AccessoryContext {
   /** Heaters on the same water, and the slowest speed they can run at. */
   heaterIds?: number[];
   heaterMinSpeed?: number;
+  /** The pump that makes the water spill over. */
+  pumpId?: number;
   /** The controller's name for it, to notice when it is renamed there. */
   equipmentName?: string;
   burnerIds?: number[];

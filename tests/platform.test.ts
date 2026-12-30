@@ -669,7 +669,8 @@ describe('public text', () => {
     assert.deepEqual(documented, all);
     const inForm = layout.flatMap((i: any) => i.items ?? i).map((i: any) => i.key ?? i).sort();
     // Still honoured in config.json, but hiding the log makes problems harder.
-    assert.deepEqual(inForm, all.filter((k) => k !== 'disableLogs'));
+    // Spillover is offered on the page itself, only if the controller has it.
+    assert.deepEqual(inForm, all.filter((k) => !['disableLogs', 'spilloverIds'].includes(k)));
   });
 
   it('uses plain words in the form', () => {

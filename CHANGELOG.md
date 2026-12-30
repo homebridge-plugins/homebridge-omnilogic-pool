@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A spillover switch, as an experiment.** If your controller supports letting
+  the spa spill into the pool, tick it under **Change what appears**. It is off
+  unless you choose it. Nobody has tried it on a real pool yet, and it can work
+  the wrong way round if your valve is plumbed in reverse. (#59)
+
 ## [1.2.0-beta.3] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

@@ -66,6 +66,9 @@
     if (item.kind === 'chlorinator') {
       row.append(el('div', { className: 'hint more', textContent: 'On and off are not confirmed on a real chlorinator yet, so check the OmniLogic app after using it.' }));
     }
+    if (item.kind === 'spillover') {
+      row.append(el('div', { className: 'hint more', textContent: 'Experimental: not yet tried on a real pool. If your valve is plumbed in reverse, “on” can stop the spillover instead. Turning it off may also stop the pump. Watch the water the first time you use it.' }));
+    }
     if (item.inUse && !shown) {
       row.append(el('div', { className: 'notice', textContent: 'Will be removed from Apple Home.' }));
     }

@@ -14,6 +14,7 @@
   const without = (value, item) => list(value).filter((v) => v !== item);
 
   const isKindOn = (config, item) => {
+    if (item.kind === 'spillover') return list(config.spilloverIds).includes(item.id);
     if (item.kind === 'airTemperature') return !!config.showAirTemperature;
     if (item.kind === 'temperature') {
       const sensors = config.waterTemperatureSensors ?? 'all';
@@ -36,7 +37,8 @@
 
   const isShown = (config, item) =>
     isKindOn(config, item) &&
-    !list(config.hideEquipmentIds).includes(item.id) &&
+    // It shares its ID with the water temperature, which is what hiding means.
+    (item.kind === 'spillover' || !list(config.hideEquipmentIds).includes(item.id)) &&
     canChoose(config, item);
 
   /** Tiles that these settings take away. */
@@ -44,6 +46,9 @@
 
   function setShown(config, items, item, show) {
     if (!canChoose(config, item)) return {};
+    if (item.kind === 'spillover') {
+      return { spilloverIds: (show ? withItem : without)(config.spilloverIds, item.id) };
+    }
     if (!show) return { hideEquipmentIds: withItem(config.hideEquipmentIds, item.id) };
     const change = { hideEquipmentIds: without(config.hideEquipmentIds, item.id) };
     if (isKindOn(config, item)) return change;
@@ -84,9 +89,14 @@
     lightShows: (on ? withItem : without)(config.lightShows, name),
   });
 
+  const NOT_IN_FORM = ['disableLogs', 'spilloverIds'];
   /** The form leaves out emptied fields, so name those too. */
   const fromForm = (schema, values) => ({
-    ...Object.fromEntries(Object.keys(schema.properties).map((key) => [key, undefined])),
+    ...Object.fromEntries(
+      Object.keys(schema.properties)
+        .filter((key) => !NOT_IN_FORM.includes(key))
+        .map((key) => [key, undefined]),
+    ),
     ...values,
   });
 

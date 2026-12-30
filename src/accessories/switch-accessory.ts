@@ -3,6 +3,7 @@ import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
+import { Deadline } from '../settings';
 
 const LEVELS = ['filterSpeed', 'speed', 'pumpState', 'valveActuatorState'];
 
@@ -39,9 +40,9 @@ export function pumpSpeedToUse(node: any): number | undefined {
  */
 export class SwitchAccessory extends BaseAccessory {
   private service!: Service;
-  private readonly on = new OptimisticValue(false);
+  protected readonly on = new OptimisticValue(false);
   /** Speed to turn a pump on at: what it runs at now, or ran at last. */
-  private pumpSpeed: number | null = null;
+  protected pumpSpeed: number | null = null;
 
   protected setup(): void {
     // Left over if this pump had a speed slider before.
@@ -88,7 +89,7 @@ export class SwitchAccessory extends BaseAccessory {
   }
 
   /** Don't let a missing answer look like success. */
-  private reportUnconfirmed(): void {
+  protected reportUnconfirmed(): void {
     if (!this.on.wasSet || this.saidUnconfirmed) return;
     this.saidUnconfirmed = true;
     this.platform.log.warn(
@@ -104,16 +105,20 @@ export class SwitchAccessory extends BaseAccessory {
     if (on) this.offTimer.start();
     const starts = this.offTimerMark();
     await this.runApiSet(this.ctx.name, this.on, on, (deadline) =>
-      this.platform.api.setEquipmentState(
-        this.ctx.mspSystemId,
-        this.ctx.bowId,
-        this.ctx.equipmentId,
-        command,
-        deadline,
-      ),
+      this.send(command, deadline),
       !on,
     );
     if (!on) this.offTimer.offAccepted(starts);
+  }
+
+  protected send(command: number, deadline: Deadline): Promise<void> {
+    return this.platform.api.setEquipmentState(
+      this.ctx.mspSystemId,
+      this.ctx.bowId,
+      this.ctx.equipmentId,
+      command,
+      deadline,
+    );
   }
 
   /** Pumps take a speed percentage; relays are plain 1/0. */
@@ -123,6 +128,7 @@ export class SwitchAccessory extends BaseAccessory {
         return 1;
       case 'filter':
       case 'pump':
+      case 'spillover':
         // Before the first status, full speed would be a guess. A pump that
         // never reports a speed only knows on and off.
         if (this.pumpSpeed === null && !this.platform.latestTelemetry) {

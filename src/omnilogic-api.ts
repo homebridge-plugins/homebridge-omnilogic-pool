@@ -228,6 +228,22 @@ export class OmniLogicApi {
     ], deadline);
   }
 
+  /** Let water spill from the spa into the pool at this pump speed; 0 stops it. */
+  async setSpillover(
+    mspSystemId: number,
+    bowId: number,
+    speed: number,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
+  ): Promise<void> {
+    await this.callMutation('SetUISpilloverCmd', [
+      { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
+      { name: 'Version', dataType: 'String', value: '0' },
+      { name: 'PoolID', dataType: 'int', value: bowId },
+      { name: 'Speed', dataType: 'int', value: speed },
+      ...NO_SCHEDULE,
+    ], deadline);
+  }
+
   /**
    * Pick a show. This also turns the light on. The two commands differ in
    * more than their name: only V2 takes Version, only V1 takes Reserved.

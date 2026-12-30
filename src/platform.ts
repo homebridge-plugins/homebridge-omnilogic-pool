@@ -27,12 +27,14 @@ import { showsForLight, unavailableShows } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
 import { PumpSliderAccessory } from './accessories/pump-slider-accessory';
+import { SpilloverAccessory } from './accessories/spillover-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
 import { RefusedError, SignInError } from './errors';
 import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
 import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
+import { spilloverPump } from './spillover';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
 import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
 import { isReportDue, markReportPrinted, supportReport } from './support-report';
@@ -47,6 +49,9 @@ const ALARM_REFUSED_GAP_MS = 6 * 60 * 60_000;
 const SENSORS = new Set<AccessoryContext['kind']>([
   'temperature', 'airTemperature', 'spaReady', 'poolAlert',
 ]);
+
+/** Equipment IDs to hide don't apply to these. */
+const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillover']);
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -531,8 +536,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const found: { ctx: AccessoryContext; wanted: boolean }[] = [];
     const sensors = cfg.waterTemperatureSensors ?? 'all';
 
+    for (const bow of topology.bows) this.fillGaps(topology.mspSystemId, bow);
     for (const bow of topology.bows) {
-      this.fillGaps(topology.mspSystemId, bow);
       const add = (
         kind: AccessoryContext['kind'],
         e: EquipmentRef,
@@ -560,9 +565,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           },
           ...extra,
         };
-        // Spa Ready shares its ID with the water temperature, which is what
-        // hiding that ID is for. It has its own setting.
-        const wanted = shown && (kind === 'spaReady' || !this.hiddenIds.has(e.systemId));
+        // These share their ID with the water temperature, which is what hiding
+        // that ID is for. They have their own setting.
+        const wanted = shown && (HAS_OWN_SETTING.has(kind) || !this.hiddenIds.has(e.systemId));
         const canBurn = kind === 'pump' || kind === 'relay';
         const allowed = !canBurn || this.allowFire(e, ctx);
         if (ctx.fire) ctx.slider = undefined;
@@ -613,6 +618,18 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           '',
           { heaterIds: bow.heaters.map((h) => h.systemId) },
         );
+      }
+      if (cfg.spilloverIds?.includes(bow.systemId)) {
+        const spillover = spilloverPump(topology, bow);
+        if ('pump' in spillover) {
+          const { pump } = spillover;
+          add('spillover', { systemId: bow.systemId, name: `${bow.name} Spillover` }, true, '', {
+            pumpId: pump.systemId,
+            ...this.pumpLimits(pump, bow),
+          });
+        } else {
+          this.log.warn(`OmniLogic: no spillover switch for ${bow.name}, because ${spillover.why}.`);
+        }
       }
     }
     if (cfg.showSpaReady && !found.some(({ ctx }) => ctx.kind === 'spaReady')) {
@@ -812,9 +829,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         listed.has(a.UUID) ||
         // Another controller can use the same IDs for other equipment.
         (this.hiddenIds.has(c?.equipmentId) &&
-          c.kind !== 'spaReady' &&
+          !HAS_OWN_SETTING.has(c.kind) &&
           c.mspSystemId === this.mspSystemId) ||
-        this.isKindOff(c?.kind) ||
+        this.isTurnedOff(c) ||
         // The same thing now has a tile of another type.
         (!SENSORS.has(c?.kind) && slots.has(slot(c)));
       (isUnwanted ? remove : missing).push(a);
@@ -825,7 +842,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.warn(
         `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, ${
           a.context?.mspSystemId === this.mspSystemId
-            ? `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
+            ? HAS_OWN_SETTING.has(a.context.kind)
+              ? 'turn it off in the plugin settings'
+              : `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
             : 'remove it under Remove Individual Accessories in the Homebridge settings, because it belongs to another pool'
         }.`,
       );
@@ -854,9 +873,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private isKindOff(kind: AccessoryContext['kind'] | undefined): boolean {
+  private isTurnedOff(ctx: AccessoryContext | undefined): boolean {
     const c = this.config;
-    switch (kind) {
+    switch (ctx?.kind) {
+      case 'spillover':
+        return !c.spilloverIds?.includes(ctx.bowId);
       case 'heater':
         return c.exposeHeaters === false;
       case 'light':
@@ -906,6 +927,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         handler = ctx.slider
           ? new PumpSliderAccessory(this, accessory)
           : new SwitchAccessory(this, accessory);
+        break;
+      case 'spillover':
+        handler = new SpilloverAccessory(this, accessory);
         break;
       case 'temperature':
       case 'airTemperature':
@@ -969,6 +993,7 @@ function tidy(config: OmniLogicPlatformConfig): OmniLogicPlatformConfig {
     ...config,
     hideEquipmentIds: ids(config?.hideEquipmentIds),
     notFireEquipmentIds: ids(config?.notFireEquipmentIds),
+    spilloverIds: ids(config?.spilloverIds),
     pumpSliderEquipmentIds: ids(config?.pumpSliderEquipmentIds),
     lightShows: asList(config?.lightShows).filter((name) => typeof name === 'string'),
   };

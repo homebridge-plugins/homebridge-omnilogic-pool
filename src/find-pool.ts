@@ -7,6 +7,7 @@ import { fireReason, usableRange } from './safety';
 import { RequestCheck } from './session';
 import { OMNILOGIC_AUTH_URL, OMNILOGIC_DATA_URL, OMNILOGIC_REFRESH_URL } from './settings';
 import { accountMark, siteInUse, tilesPerSite } from './site';
+import { spilloverPump } from './spillover';
 import { SignInHistory, TokenStore } from './token-store';
 import { AccessoryContext } from './types';
 import { BackyardTopology, EquipmentRef } from './xml-utils';
@@ -238,6 +239,9 @@ export function listItems(topology: BackyardTopology, tiles: AccessoryContext[] 
     add('temperature', { systemId: bow.systemId, name: '' }, bow, `${bow.name} Water Temperature`, () => ({
       spa: type === 'BOW_SPA',
     }));
+    if ('pump' in spilloverPump(topology, bow)) {
+      add('spillover', { systemId: bow.systemId, name: '' }, bow, `${bow.name} Spillover`);
+    }
   }
   if (topology.airSensor) {
     add('airTemperature', topology.airSensor, { systemId: 0, name: '' }, 'Air Temperature');

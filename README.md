@@ -113,6 +113,7 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `exposeRelays` | `true` | Show waterfalls and other relays |
 | `exposeChlorinator` | `true` | Show the chlorinator. New setups made on the settings page start with it off |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none` |
+| `spilloverIds` | `[]` | Pools or spas that get a spillover switch. Experimental; set it with **Change what appears** |
 | `showAirTemperature` | `false` | Show the air temperature |
 | `showSpaReady` | `false` | Add the Spa Ready sensor |
 | `showPoolAlert` | `false` | Add the Pool Needs Attention sensor |
