@@ -38,6 +38,11 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   showPoolPage?: boolean;
   poolPagePasscode?: string;
   poolPagePort?: number;
+  /**
+   * Themes to show as switches. They need the controller address. The name is
+   * the one the owner chose, so that another theme can't take its place.
+   */
+  themes?: { id: number; name?: string }[];
   /** Print a report for a bug report once. */
   printSupportReport?: boolean;
   debug?: boolean;
@@ -54,7 +59,7 @@ export interface ReportedFacts {
 }
 
 export interface AccessoryContext {
-  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert' | 'spillover';
+  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert' | 'spillover' | 'theme';
   mspSystemId: number;
   bowId: number;
   equipmentId: number;

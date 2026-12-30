@@ -140,7 +140,7 @@ for (const version of versions) {
       const wrong = {
         ...account, username: 5, password: 12345678, pollIntervalSeconds: 'often', maxPoolTemperature: 'hot', temperatureUnits: 7,
         hideEquipmentIds: 5, notFireEquipmentIds: 'none', lightShows: 'all', pumpSliderEquipmentIds: 2,
-        controllerAddress: 5,
+        controllerAddress: 5, themes: 'all',
       };
       const hb = await start(newBridge([wrong]));
       await hb.waitFor('tiles in Apple Home');
@@ -193,9 +193,10 @@ for (const version of versions) {
     });
 
     test('with a controller address, then started offline', async () => {
-      const bridge = newBridge([{ ...account, controllerAddress: '127.0.0.1', pollIntervalSeconds: 15 }]);
+      const bridge = newBridge([{ ...account, controllerAddress: '127.0.0.1', themes: [{ id: 40, name: 'Party' }], pollIntervalSeconds: 15 }]);
       const hb = await start(bridge, { BOOT_CONTROLLER: '1' });
       await hb.waitFor('also answers on your home network');
+      await hb.waitFor('found the theme "Party"');
       await hb.stop();
 
       const again = await start(bridge, { BOOT_CONTROLLER: '1', BOOT_NETWORK: 'offline' });
@@ -203,7 +204,7 @@ for (const version of versions) {
       await again.waitFor('tiles in Apple Home');
       await sleep(1000);
       const log = await again.stop();
-      assert.doesNotMatch(log, /no longer lists/);
+      assert.doesNotMatch(log, /no longer lists|does not list/);
     });
 
     test('with a controller address where nothing answers', async () => {

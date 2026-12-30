@@ -22,7 +22,7 @@ through Hayward's cloud, so it needs the internet.
 
 <!-- beta:start -->
 > **Some of this is only in the test version.** Light colors and brightness,
-> pump sliders, air temperature, control without the internet and the safety limits
+> pump sliders, air temperature, themes, control without the internet and the safety limits
 > have been tested on a simulated controller, not yet on real equipment. To try them, choose the
 > newest beta in step 2, then
 > [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
@@ -56,6 +56,7 @@ Your equipment is found and added for you.
 | Pool light (ColorLogic, and Pentair or Zodiac if your controller runs it) | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
 | Waterfall or other relay | Switch | On and off |
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
+| Theme, if you choose | Switch | Starts it. Turning it off should turn off everything in it. It can start pumps and heaters. [Needs your controller's address, and not yet tried on a real controller](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
 | Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
@@ -94,7 +95,8 @@ get a switch for each.
   on. Turning a heater on doesn't speed up a pump that is already slow.
 - **Fire features can't be turned on** from Apple Home or Siri, because nobody
   may be watching. They are left out unless you turn on *Fire Features, Off
-  Only*. Schedules and themes on your controller can still light them.
+  Only*. A theme that includes one can't be turned on here either. Schedules, and
+  themes you start elsewhere, can still light them.
 - **During service mode** the plugin turns nothing on. This is a courtesy, not a
   safety lock: cut the power before working on equipment.
 - **Apple Home is not an emergency stop.** Use the controls at the equipment.
@@ -128,7 +130,8 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `hideEquipmentIds` | `[]` | Equipment to hide. The ID of a pool or spa hides its water temperature |
 | `exposeLights` | `true` | Show lights |
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
-| `controllerAddress` | none | Optional. Your controller's address at home, for when Hayward can't be reached |
+| `controllerAddress` | none | Optional. Your controller's address at home, for when Hayward can't be reached, and for themes |
+| `themes` | `[]` | Themes to show as switches, such as `[{"id": 40, "name": "Party"}]`. They need the controller address. Not yet tried on a real controller |
 | `showPoolPage` | `false` | A page on your home network that shows your pool. It can't change anything yet |
 | `poolPagePasscode` | none | Needed for the pool page. At least 8 characters, and not your OmniLogic password |
 | `poolPagePort` | `8588` | Where the pool page opens. Never forward it on your router or put it behind a tunnel, because the plugin can't always tell |

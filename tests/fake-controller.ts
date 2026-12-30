@@ -26,8 +26,15 @@ const REQUESTS: Record<number, [string, [string, Rule][]]> = {
     ['Speed', byte(0, 8)], ['Brightness', byte(0, 4)], ['Reserved', byte(0, 0)], ...schedule]],
   // Only "off": the plugin has no reason to send the others.
   121: ['SetCHLOREnable', [['poolId', id()], ['Enabled', { ...bool({ alias: 'Data' }), ok: (v) => v === 0 }]]],
+  317: ['RunGroupCmd', [['GroupID', id()], ['Data', int(0, 1)], ...schedule]],
   311: ['SetUISpilloverCmd', [['poolId', id()], ['Speed', int(0, 0)], ...schedule]],
 };
+export const themeXml = (themeId: number, name: string, requests: string) =>
+  `<Group><System-Id>${themeId}</System-Id><Name>${name}</Name><Icon-Id>1</Icon-Id>${requests}</Group>`;
+export const step = (name: string, values: Record<string, number>) =>
+  `<Request><Name>${name}</Name><Parameters>${Object.entries(values)
+    .map(([k, v]) => `<Parameter name="${k}" dataType="int">${v}</Parameter>`).join('')}</Parameters></Request>`;
+
 const LEAD = 1998;
 const BLOCK = 1999;
 
@@ -53,6 +60,13 @@ export class FakeController {
   down = false;
   /** Acknowledges commands but does nothing. */
   ignores = false;
+  /** XML of the themes, or null to leave the whole list out. */
+  themes: string | null = null;
+  themeStates: Record<number, number> = {};
+  /** A theme's "off" only says that the theme is off, and leaves everything on. */
+  offIsOnlyAFlag = false;
+  /** Never says whether a theme is on. */
+  hidesThemes = false;
   /** Return false to lose a packet that came in. */
   receives: (packet: Packet) => boolean = () => true;
   /** Change, repeat, reorder or drop what goes out. */
@@ -86,16 +100,20 @@ export class FakeController {
 
   config(): string {
     const inner = /<MSPConfig>([\s\S]*)<\/MSPConfig>/.exec(this.cloud.msp)?.[1] ?? '';
-    return `<?xml version="1.0" encoding="UTF-8" ?><MSPConfig><System><Units>Standard</Units></System>${inner}</MSPConfig>`;
+    const groups = this.themes === null ? '' : `<Groups>${this.themes}</Groups>`;
+    return `<?xml version="1.0" encoding="UTF-8" ?><MSPConfig><System><Units>Standard</Units></System>${inner}${groups}</MSPConfig>`;
   }
 
   telemetry(): string {
     const extra = (this.firmware === null ? '' : ` mspVersion="${this.firmware}"`) +
       (this.checksum === null ? '' : ` ConfigChksum="${this.checksum}"`);
+    const groups = Object.entries(this.hidesThemes ? {} : this.themeStates)
+      .map(([n, state]) => `<Group systemId="${n}" groupState="${state}"/>`).join('');
     // The cloud says yes and no where the controller says 1 and 0.
     return this.cloud.telemetry()
       .replace(/<Backyard systemId="\d+" statusVersion="12"/, `<Backyard systemId="${this.yardId}" statusVersion="11"${extra}`)
-      .replace(/enable="(yes|no)"/g, (_, v) => `enable="${v === 'yes' ? 1 : 0}"`);
+      .replace(/enable="(yes|no)"/g, (_, v) => `enable="${v === 'yes' ? 1 : 0}"`)
+      .replace('</STATUS>', `${groups}</STATUS>`);
   }
 
   private receive(bytes: Buffer, from: dgram.RemoteInfo): void {
@@ -164,14 +182,33 @@ export class FakeController {
     const { state } = this.cloud;
     if (name === 'SetHeaterEnable') state.heater = p.Enabled ? 'yes' : 'no';
     if (name === 'SetUIHeaterCmd') state.setpoint = p.Temp;
+    if (name === 'RunGroupCmd') this.runTheme(p.GroupID, p.Data);
     if (name === 'SetCHLOREnable') state.chlorinator = p.Enabled;
     if (name === 'SetUISpilloverCmd') state.filterSpeed = p.Speed;
     if (name === 'SetStandAloneLightShow') Object.assign(state, { lightState: 6, currentShow: p.Show, brightness: p.Brightness });
     if (name !== 'SetUIEquipmentCmd') return;
-    if (p.equipmentId === 2) state.filterSpeed = p.isOn;
-    if (p.equipmentId === 4) state.lightState = p.isOn ? 6 : 0;
-    if (p.equipmentId === 5) state.relay = p.isOn;
     if (p.equipmentId === 6) this.bad('a chlorinator switched like a pump');
+    else this.turn(p.equipmentId, p.isOn);
+  }
+
+  private turn(equipmentId: number, level: number): void {
+    const { state } = this.cloud;
+    if (equipmentId === 2) state.filterSpeed = level;
+    if (equipmentId === 4) state.lightState = level ? 6 : 0;
+    if (equipmentId === 5) state.relay = level;
+  }
+
+  /** An assumption: "off" turns off everything in it. */
+  private runTheme(themeId: number, on: number): void {
+    this.themeStates[themeId] = on;
+    if (!on && this.offIsOnlyAFlag) return;
+    const group = (this.themes ?? '').split('</Group>').find((g) => g.includes(`<System-Id>${themeId}<`)) ?? '';
+    for (const [, name, parameters] of group.matchAll(/<Request><Name>(\w+)<\/Name>(.*?)<\/Request>/gs)) {
+      const [equipment, level] = [/"(?:Equipment|Heater|Filter|Light)ID"[^>]*>(\d+)</, /"(?:IsOn|Enabled|Speed|Show)"[^>]*>(\d+)</]
+        .map((find) => Number(find.exec(parameters)?.[1]));
+      if (name === 'SetHeaterEnable') this.cloud.state.heater = on && level ? 'yes' : 'no';
+      else if (name !== 'SetUIHeaterCmd') this.turn(equipment, on ? level : 0);
+    }
   }
 
   /** Telemetry fits in one packet; a longer answer comes as a lead and blocks. */

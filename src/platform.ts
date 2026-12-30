@@ -26,6 +26,7 @@ import {
 import type { HomeNetwork } from './local/home-network';
 import type { PageServer } from './page/server';
 import type { PageView } from './page/view';
+import type { ThemeTiles } from './theme-tiles';
 import { ADDRESS_HINT, NotHereError, PoolApi, isAddress, readAddress } from './pool-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
@@ -76,6 +77,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly api: PoolApi;
   /** Null without a controller address, and then nothing local is loaded. */
   public readonly network: HomeNetwork | null = null;
+  /** Null unless the owner chose a theme, and then none of its code is loaded. */
+  private readonly themeTiles: ThemeTiles | null = null;
+  private isDiscovered = false;
   public readonly config: OmniLogicPlatformConfig;
   public readonly log: Logger;
   /** Also speaks when the owner has hidden the plugin's logs. */
@@ -144,10 +148,13 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       !!config.debug,
       tokenStore,
     );
+    this.themeTiles = this.openThemes();
     this.network = this.openHomeNetwork(cloud);
     this.api = this.network ?? cloud;
 
     hbApi.on('didFinishLaunching', () => {
+      this.removeUntickedThemes();
+      this.syncThemes();
       this.discoverWithBackoff();
       void this.openPage();
       // Its own clock: "off" can work while the pool status doesn't.
@@ -165,6 +172,41 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     });
   }
 
+  private openThemes(): ThemeTiles | null {
+    if (!this.config.themes?.length) return null;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ThemeTiles: Tiles }: typeof import('./theme-tiles') = require('./theme-tiles');
+    return new Tiles({
+      platform: this,
+      log: this.log,
+      account: this.account,
+      site: () => this.mspSystemId,
+      isDiscovered: () => this.isDiscovered,
+      isOwn: (c) => this.isOwn(c),
+      handlerOf: (a) => this.handlers.get(a.UUID),
+      add: (ctx) => void this.addTile(ctx, this.uuidFor(ctx)),
+      update: (a) => {
+        this.bindHandler(a);
+        this.hbApi.updatePlatformAccessories([a]);
+      },
+    });
+  }
+
+  /** Extra work, so a mistake in it must not cost the other tiles. */
+  private syncThemes(): void {
+    try {
+      this.themeTiles?.sync();
+    } catch (err: any) {
+      this.log.error('OmniLogic: could not update the themes:', err.message);
+    }
+  }
+
+  /** Only unticking a theme removes its tile, never a reply or a lost address. */
+  private removeUntickedThemes(): void {
+    this.unregister(this.accessories.filter(({ context: c }) =>
+      c?.kind === 'theme' && !this.config.themes?.some((t) => t.id === c.equipmentId)));
+  }
+
   /** Optional in every way: whatever goes wrong here, the cloud still works. */
   private openHomeNetwork(cloud: OmniLogicApi): HomeNetwork | null {
     const address = readAddress(this.config.controllerAddress);
@@ -179,6 +221,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       // Loaded only here, so nobody without an address runs any of it.
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const local: typeof import('./local/home-network') = require('./local/home-network');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const themes: typeof import('./local/themes') | null = this.themeTiles && require('./local/themes');
       return new local.HomeNetwork({
         cloud,
         address,
@@ -186,10 +230,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         log: this.log,
         debug: !!this.config.debug,
         tiles: () => this.accessories.map((a) => a.context).filter((c) => this.isOwn(c)),
+        themes: themes ? new themes.ThemeBook({ ...this.config, notFireIds: this.notFireIds }) : undefined,
         realLog: this.realLog,
         onRead: () => {
           const snap = this.network?.homeSnapshot;
           if (snap) this.handlers.forEach((handler) => handler.confirm(snap));
+          this.syncThemes();
         },
       });
     } catch (err: any) {
@@ -329,7 +375,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     for (const [id, minutes] of this.offTimers) {
       const tile = this.accessories.find(
         ({ UUID, context: c }) =>
-          c.equipmentId === id && !SENSORS.has(c.kind) && !this.handlers.get(UUID)?.leaving,
+          c.equipmentId === id && !SENSORS.has(c.kind) && c.kind !== 'theme' &&
+          !this.handlers.get(UUID)?.leaving,
       );
       if (tile) {
         this.log.info(
@@ -569,6 +616,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.printReport(this.makeReport());
     this.logUnavailableShows();
     this.logOffTimers();
+    this.isDiscovered = true;
+    this.syncThemes();
     this.startPolling();
   }
 
@@ -975,19 +1024,18 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         this.bindHandler(existing);
         this.hbApi.updatePlatformAccessories([existing]);
       } else {
-        const accessory = new this.hbApi.platformAccessory<AccessoryContext>(
-          ctx.name,
-          uuid,
-        );
-        accessory.context = ctx;
-        this.bindHandler(accessory);
-        this.hbApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [
-          accessory,
-        ]);
-        this.accessories.push(accessory);
+        this.addTile(ctx, uuid);
       }
     }
     this.removeUnwanted(wanted, all);
+  }
+
+  private addTile(ctx: AccessoryContext, uuid: string): void {
+    const accessory = new this.hbApi.platformAccessory<AccessoryContext>(ctx.name, uuid);
+    accessory.context = ctx;
+    this.bindHandler(accessory);
+    this.hbApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    this.accessories.push(accessory);
   }
 
   /**
@@ -1003,6 +1051,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     for (const a of this.accessories) {
       if (wanted.has(a.UUID)) continue;
       const c = a.context;
+      // They come from the home network and have rules of their own.
+      if (c?.kind === 'theme') continue;
       const isUnwanted =
         listed.has(a.UUID) ||
         // Another controller can use the same IDs for other equipment.
@@ -1120,6 +1170,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       case 'spaReady':
         handler = new SpaReadyAccessory(this, accessory);
         break;
+      case 'theme':
+        handler = this.themeTiles?.makeHandler(accessory);
+        break;
       case 'poolAlert':
         handler = new PoolAlertAccessory(this, accessory);
         break;
@@ -1177,6 +1230,10 @@ function tidy(config: OmniLogicPlatformConfig): OmniLogicPlatformConfig {
     notFireEquipmentIds: ids(config?.notFireEquipmentIds),
     spilloverIds: ids(config?.spilloverIds),
     pumpSliderEquipmentIds: ids(config?.pumpSliderEquipmentIds),
+    themes: asList<any>(config?.themes)
+      .map((t) => ({ id: Number(t?.id), name: typeof t?.name === 'string' && t.name.trim() ? t.name.trim() : undefined }))
+      // One tile for each ID.
+      .filter((t, i, all) => Number.isInteger(t.id) && t.id > 0 && all.findIndex((o) => o.id === t.id) === i),
     lightShows: asList(config?.lightShows).filter((name) => typeof name === 'string'),
   };
 }

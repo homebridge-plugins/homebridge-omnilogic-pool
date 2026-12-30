@@ -59,6 +59,8 @@ export class LocalController {
   private config: { node: any; parts: KnownPart[] } | null = null;
   private verified: Verified | null = null;
   snapshot: TelemetrySnapshot | null = null;
+  /** A description from before this is too old, whatever its checksum. */
+  private describedSince = 0;
 
   constructor(
     private readonly link: LocalLink,
@@ -74,6 +76,15 @@ export class LocalController {
   topology(mspSystemId: number): BackyardTopology {
     if (!this.verified || !this.config) throw new LocalError('The controller has not described your pool yet.');
     return buildTopology(mspSystemId, this.config.node);
+  }
+
+  /** The latest description of the pool, also while it has to be compared again. */
+  get description(): any {
+    return this.config?.node ?? null;
+  }
+
+  get isVerified(): boolean {
+    return this.verified !== null;
   }
 
   /** What the plugin knows has changed, so compare again before any use. */
@@ -137,7 +148,7 @@ export class LocalController {
           ? Date.now() - verified.at < CONFIG_AGE_MS
           : checksum === verified.checksum);
       if (!isSame) this.verified = null;
-      if (!isSame) await this.verify(deadline, use, firmware, checksum);
+      if (!isSame || verified.at < this.describedSince) await this.verify(deadline, use, firmware, checksum);
       this.snapshot = snap;
       return snap;
     } catch (err) {
@@ -167,6 +178,7 @@ export class LocalController {
   }
 
   private async verify(deadline: Deadline, use: ReadUse, firmware: string, checksum: unknown): Promise<void> {
+    const at = Date.now();
     const xml = await this.link.read(Type.requestConfiguration, buildXml('RequestConfiguration'), Type.configuration, deadline, use);
     this.heard('RequestConfiguration', xml);
     const node = parse(xml, 'MSPConfig');
@@ -181,7 +193,7 @@ export class LocalController {
       throw new WrongControllerError('The controller at the address in your settings has other equipment than your pool. If you changed or renamed equipment, restart Homebridge while Hayward can be reached.');
     }
     this.config = { node, parts };
-    this.verified = { ip: this.link.ip!, checksum, at: Date.now(), firmware };
+    this.verified = { ip: this.link.ip!, checksum, at, firmware };
   }
 
   private isKnown(ms: number): boolean {
@@ -298,6 +310,24 @@ export class LocalController {
       { name: 'Speed', dataType: 'int', value: 0 },
       ...NO_SCHEDULE,
     ], deadline, true);
+  }
+
+  /**
+   * `allow` sees the pool as it is right now, and throws to stop it. No source
+   * says that the checksum also covers themes, so "on" always reads them again.
+   */
+  async runTheme(themeId: number, on: boolean, deadline: Deadline, allow: () => void): Promise<void> {
+    if (on) {
+      this.describedSince = Date.now();
+      await this.checkFor(deadline, this.describedSince);
+    }
+    const ip = await this.prepare(deadline, !on);
+    if (on) allow();
+    await this.command(Type.runGroup, 'RunGroupCmd', [
+      { name: 'GroupID', dataType: 'int', value: themeId },
+      { name: 'Data', dataType: 'int', value: on },
+      ...NO_SCHEDULE,
+    ], deadline, !on, ip);
   }
 
   /** The same command for every light: no source knows a V2 one here. */

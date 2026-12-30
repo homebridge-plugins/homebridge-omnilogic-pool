@@ -12,6 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A pool page on your home network, to look at only.** Turn it on and set a
   passcode, then open it on any phone or computer at home.
 
+## [1.2.0-beta.7] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
+**Before you use a theme:** nobody has tried this on a real controller yet. Start
+with a theme that has one light in it and nothing else, and check that "off"
+really turns it off.
+
+### Added
+
+- **Themes as switches.** They are off until you tick them, and need your
+  controller's address. A theme can start pumps and heaters. One with a fire
+  feature, or with something the plugin can't recognize, can only be turned off.
+  Not yet tried on a real controller.
+  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) (#65)
+- The settings page shows the plugin's logo. (#51)
+
 ## [1.2.0-beta.6] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real
