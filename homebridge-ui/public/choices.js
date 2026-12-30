@@ -27,9 +27,9 @@
     return { [EXPOSE[item.kind]]: true };
   };
 
-  const isFire = (config, item) =>
-    item.fire === 'type' ||
-    (item.fire === 'name' && !list(config.notFireEquipmentIds).includes(item.id));
+  const isFire = (config, item, why = item.fire) =>
+    why === 'type' ||
+    (why === 'name' && !list(config.notFireEquipmentIds).includes(item.id));
   /** Fire features get no tick unless the owner already asked for off-only tiles. */
   const canChoose = (config, item) =>
     !isFire(config, item) || item.inUse || !!config.showFireFeatures;
@@ -38,6 +38,9 @@
     isKindOn(config, item) &&
     !list(config.hideEquipmentIds).includes(item.id) &&
     canChoose(config, item);
+
+  /** Tiles that these settings take away. */
+  const removed = (config, items) => items.filter((i) => i.inUse && !isShown(config, i));
 
   function setShown(config, items, item, show) {
     if (!canChoose(config, item)) return {};
@@ -55,7 +58,8 @@
     return change;
   }
 
-  const canSlide = (config, item) => !!item.slider && !isFire(config, item);
+  const canSlide = (config, item) => 
+    !!item.slider && !isFire(config, item, item.fire ?? item.sliderFire);
   const hasSlider = (config, item) => list(config.pumpSliderEquipmentIds).includes(item.id);
   const setSlider = (config, item, on) => ({
     pumpSliderEquipmentIds: (on ? withItem : without)(config.pumpSliderEquipmentIds, item.id),
@@ -95,6 +99,6 @@
 
   globalThis.choices = {
     canChoose, canSlide, fromForm, hasShow, hasSlider, isFire, isShown, newSetup,
-    setShow, setShown, setSlider, showLists, unavailableShows,
+    removed, setShow, setShown, setSlider, showLists, unavailableShows,
   };
 }

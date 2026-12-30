@@ -7,7 +7,6 @@ import {
   Service,
 } from 'homebridge';
 
-import { createHash } from 'node:crypto';
 import {
   DEFAULT_POLL_SECONDS,
   MAX_POLL_SECONDS,
@@ -15,6 +14,7 @@ import {
   PLATFORM_NAME,
   PLUGIN_NAME,
 } from './settings';
+import { accountMark, siteInUse, tilesPerSite } from './site';
 import { distinctNames } from './names';
 import {
   OmniLogicApi,
@@ -71,7 +71,6 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private hiddenIds: Set<number>;
   private notFireIds: Set<number>;
   private readonly pollSeconds: number;
-  /** Marks which account a tile came from, without storing the email. */
   private readonly account: string;
   private refreshing: Promise<void> | null = null;
   private retryTimer: NodeJS.Timeout | null = null;
@@ -101,10 +100,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.notFireIds = new Set(this.config.notFireEquipmentIds);
     this.readOffTimers();
     this.pollSeconds = this.readPollSeconds();
-    this.account = createHash('sha256')
-      .update(String(config?.username ?? '').trim().toLowerCase())
-      .digest('hex')
-      .slice(0, 16);
+    this.account = accountMark(String(config?.username ?? ''));
 
     if (!config?.username || !config?.password) {
       this.realLog.error(
@@ -722,16 +718,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         `OmniLogic: this account has ${ids.length} pools. The plugin controls one of them.`,
       );
     }
-    const tiles = new Map<number, number>();
-    for (const { context: c } of this.accessories) {
-      if (c?.mspSystemId === undefined) continue;
-      if (c.account !== undefined && c.account !== this.account) continue;
-      tiles.set(c.mspSystemId, (tiles.get(c.mspSystemId) ?? 0) + 1);
-    }
-    const known = ids
-      .filter((id) => tiles.has(id))
-      .sort((a, b) => tiles.get(b)! - tiles.get(a)!);
-    if (known.length) return known[0];
+    const tiles = tilesPerSite(this.accessories.map((a) => a.context), this.account);
+    const known = siteInUse(ids, tiles);
+    if (known !== undefined) return known;
     if (!tiles.size) return ids[0];
 
     if (this.otherSite?.id !== ids[0]) {

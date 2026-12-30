@@ -117,9 +117,41 @@ describe('Find my pool', () => {
 
   it('signs in once however often the button is pressed', async () => {
     const [a, b] = await Promise.all([finder.find(LOGIN), finder.find(LOGIN)]);
-    assert.deepEqual([a.ok, b.ok], [true, false]);
+    assert.deepEqual([a.ok, b.ok], [false, true]);
     assert.ok((await finder.find(LOGIN)).ok);
     assert.equal(cloud.passwordLogins, 1);
+  });
+
+  it('looks again with a login corrected during a search', async () => {
+    cloud.loginStatus = 401;
+    const first = finder.find({ ...LOGIN, password: 'typo' });
+    while (!cloud.passwordLogins) await new Promise((r) => setTimeout(r, 1));
+    const second = finder.find(LOGIN);
+    assert.equal((await first).ok, false);
+    cloud.loginStatus = 200;
+    assert.ok((await second).ok);
+  });
+
+  it('stops after five rejections when the file cannot be written', async () => {
+    fs.writeFileSync(path.join(storage, 'file'), '');
+    finder = new PoolFinder(path.join(storage, 'file'));
+    cloud.loginStatus = 401;
+    for (const password of 'abcdefg') await message({ ...LOGIN, password });
+    assert.equal(cloud.passwordLogins, 5);
+  });
+
+  it('looks at the pool the plugin controls, when there are several', async () => {
+    cloud.sites = [7, 9];
+    const asked: string[] = [];
+    const answer = cloud.answer.bind(cloud);
+    cloud.answer = (config: any) => {
+      if (/GetMspConfigFile/.test(config.data)) asked.push(/MspSystemID[^>]*>(\d+)</.exec(config.data)![1]);
+      return answer(config);
+    };
+    const tile = (mspSystemId: number, account?: string) => ({ mspSystemId, account }) as any;
+    await finder.find({ ...LOGIN, tiles: [tile(7), tile(9), tile(9)] });
+    await finder.find({ ...LOGIN, tiles: [tile(9, 'other'), tile(9, 'other'), tile(7)] });
+    assert.deepEqual(asked, ['9', '7']);
   });
 
   it('signs in again instead of renewing a refused session', async () => {

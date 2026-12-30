@@ -89,6 +89,34 @@ describe('what the settings page ticks', () => {
     assert.deepEqual(tiles(), [...before, 'Spa Water Temperature'].sort());
   });
 
+  it('keeps Spa Ready when a water temperature is ticked or unticked', async () => {
+    const on = { showSpaReady: true };
+    await start(on);
+    await choose(on, 'Spa Water Temperature', false);
+    assert.ok(tiles().includes('Spa Ready'));
+    const none = { showSpaReady: true, waterTemperatureSensors: 'none' };
+    await start(none);
+    await choose(none, 'Pool Water Temperature', true);
+    assert.ok(tiles().includes('Spa Ready'));
+    assert.ok(!tiles().includes('Spa Water Temperature'));
+  });
+
+  it('names every tile that a setting takes away', async () => {
+    await start();
+    const names = (config: Config) => choices.removed(config, items()).map((i: PageItem) => i.name);
+    assert.deepEqual(names({}), []);
+    assert.deepEqual(names({ exposePumps: false }), ['Filter Pump', 'Jets']);
+    assert.deepEqual(choices.removed({ exposePumps: false }, listItems(platform.topology!)), []);
+  });
+
+  it('offers a slider for a filter pump named like a fire, once overruled', () => {
+    const pump = { id: 4, kind: 'pump', slider: true, sliderFire: 'name' };
+    assert.equal(choices.canChoose({}, pump), true);
+    assert.equal(choices.canSlide({}, pump), false);
+    assert.equal(choices.canSlide({ notFireEquipmentIds: [4] }, pump), true);
+    assert.equal(choices.canSlide({ notFireEquipmentIds: [4] }, { ...pump, sliderFire: 'type' }), false);
+  });
+
   it('keeps the numbers of equipment not found now', async () => {
     await start();
     const config = { hideEquipmentIds: [77, 5] };

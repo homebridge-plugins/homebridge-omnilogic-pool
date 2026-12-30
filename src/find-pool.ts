@@ -6,6 +6,7 @@ import { OmniLogicApi } from './omnilogic-api';
 import { fireReason, usableRange } from './safety';
 import { RequestCheck } from './session';
 import { OMNILOGIC_AUTH_URL, OMNILOGIC_DATA_URL, OMNILOGIC_REFRESH_URL } from './settings';
+import { accountMark, siteInUse, tilesPerSite } from './site';
 import { SignInHistory, TokenStore } from './token-store';
 import { AccessoryContext } from './types';
 import { BackyardTopology, EquipmentRef } from './xml-utils';
@@ -25,6 +26,8 @@ export interface PageItem {
   fire?: 'type' | 'name';
   /** A pump that can have a speed slider. */
   slider?: boolean;
+  /** Why it gets no speed slider. The filter pump keeps its switch even then. */
+  sliderFire?: 'type' | 'name';
   shows?: { name: string; moving: boolean }[];
 }
 
@@ -68,6 +71,9 @@ export const onlyReads: RequestCheck = (request) => {
  * page doesn't allow endless guesses either.
  */
 class FindStore extends TokenStore {
+  /** Also kept here, in case the file can't be written. */
+  private rejected: number[] = [];
+
   constructor(storageDir: string) {
     super(storageDir, silent, 'omnilogic-find');
   }
@@ -79,7 +85,13 @@ class FindStore extends TokenStore {
   async save(): Promise<void> {}
 
   async saveHistory(history: SignInHistory): Promise<void> {
-    await super.saveHistory({ ...history, recent: [...(await this.recent()), history.at] });
+    this.rejected.push(history.at);
+    await super.saveHistory({ ...history, recent: await this.recent() });
+  }
+
+  async clearHistory(): Promise<void> {
+    this.rejected = [];
+    await super.clearHistory();
   }
 
   async requireFewRejections(): Promise<void> {
@@ -96,30 +108,42 @@ class FindStore extends TokenStore {
   private async recent(): Promise<number[]> {
     const recent = (await this.loadHistory())?.recent;
     const now = Date.now();
-    return (Array.isArray(recent) ? recent : []).filter(
-      (at) => at <= now && at > now - REJECTION_WINDOW_MS,
-    );
+    const all = new Set([...(Array.isArray(recent) ? recent : []), ...this.rejected]);
+    return [...all]
+      .filter((at) => at <= now && at > now - REJECTION_WINDOW_MS)
+      .sort((a, b) => a - b);
   }
 }
 
 export class PoolFinder {
   private readonly store: FindStore;
-  private busy = false;
+  private running: Promise<unknown> = Promise.resolve();
+  private newest = 0;
   private last: { key: string; api: OmniLogicApi } | null = null;
 
   constructor(storageDir: string) {
     this.store = new FindStore(storageDir);
   }
 
-  async find(request: FindRequest): Promise<FindReply> {
-    if (this.busy) return { ok: false, message: 'Still looking for your pool.' };
-    this.busy = true;
+  /** One at a time. Only the newest waits: the owner has moved on from the others. */
+  find(request: FindRequest): Promise<FindReply> {
+    const mine = ++this.newest;
+    const reply = this.running.then(() =>
+      mine === this.newest
+        ? this.lookUp(request)
+        : { ok: false as const, message: 'A newer search took over.' },
+    );
+    this.running = reply;
+    return reply;
+  }
+
+  private async lookUp(request: FindRequest): Promise<FindReply> {
     try {
       const api = this.signInAs(text(request.username), text(request.password));
       await this.store.requireFewRejections();
       const tiles = Array.isArray(request.tiles) ? request.tiles.filter(Boolean) : [];
       const sites = await api.getSites();
-      const site = sites.find((id) => tiles.some((t) => t.mspSystemId === id)) ?? sites[0];
+      const site = siteInUse(sites, tilesPerSite(tiles, accountMark(text(request.username)))) ?? sites[0];
       const topology = await api.getMspConfig(site);
       return {
         ok: true,
@@ -128,8 +152,6 @@ export class PoolFinder {
       };
     } catch (err) {
       return { ok: false, message: explain(err) };
-    } finally {
-      this.busy = false;
     }
   }
 
@@ -195,7 +217,8 @@ export function listItems(topology: BackyardTopology, tiles: AccessoryContext[] 
     }
     for (const f of bow.filters) {
       add('filter', f, bow, f.name || `${bow.name} Pump`, () => ({
-        slider: slider(f) && !fireReason(f, new Set()),
+        slider: slider(f),
+        sliderFire: fireReason(f, new Set()),
       }));
     }
     for (const p of bow.pumps) {

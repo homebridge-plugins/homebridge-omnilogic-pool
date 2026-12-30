@@ -2,6 +2,7 @@
   const c = globalThis.choices;
   const $ = (id) => document.getElementById(id);
   const FIND_TIMEOUT_MS = 90_000;
+  const TILES_TIMEOUT_MS = 10_000;
   const NO_SERVER =
     'Your pool could not be looked up here. You can still press Save: the plugin finds your pool when Homebridge restarts. To use this button, restart Homebridge and open this page again.';
 
@@ -39,7 +40,8 @@
       onChange(box.checked);
       const at = boxes().indexOf(box);
       renderFound();
-      boxes()[at]?.focus();
+      // The last box of a list can be gone now.
+      (boxes()[at] ?? $('edit')).focus();
     });
     return el('label', { className: 'tick' }, box, el('span', { textContent: label }));
   }
@@ -65,7 +67,7 @@
       row.append(el('div', { className: 'hint more', textContent: 'On and off are not confirmed on a real chlorinator yet, so check the OmniLogic app after using it.' }));
     }
     if (item.inUse && !shown) {
-      row.append(el('div', { className: 'notice', role: 'alert', textContent: `“${item.name}” will be removed from Apple Home. Its room, scenes and automations will be lost.` }));
+      row.append(el('div', { className: 'notice', textContent: 'Will be removed from Apple Home.' }));
     }
     if (shown && c.canSlide(config(), item)) {
       row.append(el('div', { className: 'more' },
@@ -108,6 +110,7 @@
   function renderFound() {
     const section = $('found');
     section.hidden = !found;
+    warnRemoved();
     if (!found) return;
     const openLists = [...section.querySelectorAll('details')].map((d) => d.open);
     const { items, unsupported } = found;
@@ -127,7 +130,7 @@
     });
 
     section.replaceChildren(
-      el('h2', { id: 'count', textContent: `${shown.length} item${shown.length === 1 ? '' : 's'} will appear in Apple Home` }),
+      el('h2', { id: 'count', textContent: `${shown.length} item${shown.length === 1 ? '' : 's'} from your pool will appear in Apple Home` }),
       el('ul', { className: isEditing ? '' : 'short' }, ...(isEditing ? items.map(itemRow) : shown.map((i) => el('li', { textContent: i.name })))),
       ...[
         !isEditing && left.length && el('p', { textContent: `Left out: ${names(left)}.` }),
@@ -136,6 +139,15 @@
       ].filter(Boolean),
       button,
     );
+  }
+
+  /** Outside the list, so it stays in view until Save and is read out once. */
+  function warnRemoved() {
+    const names = c.removed(config(), found?.items ?? []).map((i) => i.name);
+    const text = names.length
+      ? `Will be removed from Apple Home when you save and restart: ${names.join(', ')}. Rooms, scenes and automations that use ${names.length === 1 ? 'it' : 'them'} will be lost.`
+      : '';
+    if ($('removed').textContent !== text) $('removed').textContent = text;
   }
 
   function say(text) {
@@ -154,18 +166,18 @@
   /** The tiles that exist now, so the page can warn before one is removed. */
   async function currentTiles() {
     try {
-      return (await homebridge.getCachedAccessories()).map((a) => a.context);
+      return (await inTime(homebridge.getCachedAccessories(), TILES_TIMEOUT_MS)).map((a) => a.context);
     } catch {
       return [];
     }
   }
 
-  function request(path, body) {
+  function inTime(answer, ms) {
     let timer;
     const late = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error('late')), FIND_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error('late')), ms);
     });
-    return Promise.race([homebridge.request(path, body), late]).finally(() => clearTimeout(timer));
+    return Promise.race([answer, late]).finally(() => clearTimeout(timer));
   }
 
   async function find() {
@@ -180,7 +192,9 @@
     $('find').disabled = true;
     say('Looking for your pool. This can take a minute.');
     const reply = await currentTiles()
-      .then((tiles) => request('/find', { username, password, tiles }))
+      .then((tiles) => inTime(
+        homebridge.request('/find', { username, password, tiles }), FIND_TIMEOUT_MS,
+      ))
       .catch(() => ({ ok: false, message: NO_SERVER }));
     // The login was changed meanwhile, so this answer is about another one.
     if (mine !== search) return;

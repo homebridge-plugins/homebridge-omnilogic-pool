@@ -3,7 +3,7 @@ body { padding: 4px 8px; border: 0 !important; }
 #simple h2 { font-size: 1.1rem; margin: 1.25rem 0 0.5rem; }
 #simple h3 { font-size: 1rem; margin: 0.75rem 0 0.25rem; }
 .hint { font-size: 0.875rem; opacity: 0.8; margin: 0.25rem 0 0; }
-#message:not(:empty), .notice {
+#message:not(:empty), #removed:not(:empty), .notice {
   border-left: 4px solid currentcolor;
   margin: 1rem 0 0;
   padding: 0.25rem 0.75rem;
