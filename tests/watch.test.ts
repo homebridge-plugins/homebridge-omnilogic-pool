@@ -154,13 +154,32 @@ describe('Heater Left On', () => {
     assert.equal(await contact(HEATER), 1);
   });
 
-  it('counts through an outage and a restart, because the heater stays on', async () => {
+  it('goes on counting after an outage and a restart, without the time nobody saw', async () => {
     cloud.state.heater = 'yes';
     await start({ heaterAlertHours: 6 });
-    mock.timers.setTime(Date.now() + 7 * HOUR);
+    await pass(4 * HOUR);
+    mock.timers.setTime(Date.now() + 48 * HOUR);
     restart({ heaterAlertHours: 6 });
     await discover();
+    await pass(HOUR);
+    assert.equal(await contact(HEATER), 0);
+    await pass(HOUR);
     assert.equal(await contact(HEATER), 1);
+  });
+
+  it('goes by the hours in the settings now, not those from before a restart', async () => {
+    cloud.state.heater = 'yes';
+    await start({ heaterAlertHours: 6 });
+    await pass(5 * HOUR);
+    restart({ heaterAlertHours: 12 });
+    mock.timers.setTime(Date.now() + 90 * MIN);
+    await discover();
+    assert.equal(await contact(HEATER), 0);
+    assert.equal(logged('has been switched on').length, 0);
+    restart();
+    mock.timers.setTime(Date.now() + 90 * MIN);
+    await discover();
+    assert.equal(logged('has been switched on').length, 0);
   });
 
   it('watches each heater by itself', async () => {
@@ -235,6 +254,18 @@ describe('Pool Offline', () => {
     assert.equal(await contact(OFFLINE), 0);
     await wait(10 * MIN);
     assert.equal(await contact(OFFLINE), 1);
+    assert.match(logged('no pool status for').join(), /for 3\d minutes/);
+  });
+
+  it('is not late after the clock was set back', async () => {
+    use(config);
+    await launch();
+    cloud.telemetryDown = true;
+    const now = Date.now;
+    // Only the clock moves, as timers run on.
+    Date.now = () => now() - HOUR;
+    await wait(16 * MIN);
+    assert.equal(await contact(OFFLINE), 1);
   });
 });
 
@@ -260,6 +291,13 @@ describe('the settings for these alerts', () => {
     }
     await start({ pumpAlertHours: '24' });
     assert.ok(names().includes(PUMP));
+  });
+
+  it('says so when there is nothing to watch', async () => {
+    cloud.msp = MSP.replace(/<Filter>.*?<\/Filter>/, '').replace(/<Heater>.*?<\/Heater>/, '');
+    await start({ pumpAlertHours: 24, heaterAlertHours: 6 });
+    assert.equal(logged('no Pump Stopped alert').length, 1);
+    assert.equal(logged('no Heater Left On alert').length, 1);
   });
 
   it('keeps them when the water temperature is hidden', async () => {

@@ -275,7 +275,7 @@
         "title": "Pool Offline Alert",
         "type": "boolean",
         "default": false,
-        "description": "Adds a sensor that opens when the plugin has had no pool status for 15 minutes. It can't tell when only your controller is offline, because Hayward then repeats its last values."
+        "description": "Adds a sensor that opens when the plugin has had no pool status for 15 minutes, or longer if you let it check less often than every 5 minutes. It can't tell when only your controller is offline, because Hayward then repeats its last values."
       },
       "offTimers": {
         "title": "Turn Off After a Set Time",

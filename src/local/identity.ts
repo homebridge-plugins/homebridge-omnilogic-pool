@@ -14,8 +14,16 @@ export interface KnownPart {
   function?: string;
 }
 
-/** Tiles for what the controller doesn't list as equipment. */
-const NOT_EQUIPMENT = new Set<AccessoryContext['kind']>(['spaReady', 'poolAlert', 'spillover', 'theme']);
+/**
+ * Whether a tile proves that the controller has something. A wrong `true` would
+ * make the plugin take the owner's controller for another one, so the compiler
+ * asks for an answer for every new kind.
+ */
+const IS_PART: Record<AccessoryContext['kind'], boolean> = {
+  heater: true, light: true, pump: true, filter: true, chlorinator: true, relay: true, temperature: true,
+  airTemperature: false, spaReady: false, poolAlert: false, pumpAlert: false, heaterAlert: false,
+  offlineAlert: false, spillover: false, theme: false,
+};
 
 export function partsOf(topology: BackyardTopology): KnownPart[] {
   const yard: KnownPart[] = topology.yard.map((e) => ({
@@ -39,7 +47,7 @@ export function partsOfTiles(tiles: AccessoryContext[]): KnownPart[] {
   const parts = new Map<string, KnownPart>();
   for (const t of tiles) {
     // A tile the controller had already stopped listing says nothing now.
-    if (NOT_EQUIPMENT.has(t.kind) || t.unlisted || t.kind === 'airTemperature') continue;
+    if (!IS_PART[t.kind] || t.unlisted) continue;
     parts.set(`water ${t.bowId}`, {
       kind: 'water', id: t.bowId, bowId: t.bowId, name: t.bowName, type: t.reported?.bowType,
     });

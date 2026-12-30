@@ -70,13 +70,16 @@ never turn anything on or off.
 - **Pump Stopped:** choose more hours than the pump's longest normal break. 24
   suits a pump that runs every day. If you close your pool for the winter, it
   opens once and stays open. After two hours without a pool status it starts
-  counting again, because the pump may have run.
+  counting again, because the pump may have run. A pump that the controller
+  has paused counts as neither running nor stopped.
 - **Heater Left On:** each pool and spa with a heater gets its own sensor.
   Many people leave a pool heater on all season, so turn on notifications only
   for the one you care about, such as the spa. "On" means switched on, not
-  burning. To also turn it off by itself, set a time under **Turn Off After a Set
+  burning. Time in which the plugin got no status for over two hours isn't
+  counted. To also turn it off by itself, set a time under **Turn Off After a Set
   Time**.
-- **Pool Offline:** if your home's internet is down, Apple may not be able to
+- **Pool Offline:** it waits longer than 15 minutes if you let the plugin check
+  less often than every 5 minutes. If your home's internet is down, Apple may not be able to
   notify you until it is back.
 
 **Closed means that nothing was noticed, not that the water is safe.** If only

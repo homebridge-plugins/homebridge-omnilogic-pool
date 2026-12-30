@@ -91,9 +91,8 @@ export interface AccessoryContext {
   spillSettled?: boolean;
   /** The setpoint (°F) that Spa Ready already announced. */
   announcedF?: number;
-  /** What an alert watches, and for how long. */
+  /** The equipment an alert watches. */
   watchedIds?: number[];
-  alertHours?: number;
   /** Since when it lasts, and when that was last seen. */
   watchSince?: number;
   watchSeenAt?: number;

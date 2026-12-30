@@ -154,7 +154,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.syncThemes();
       this.discoverWithBackoff();
       // Its own clock: "off" can work while the pool status doesn't.
-      this.offTimerCheck = setInterval(() => this.checkOffTimers(), OFF_TIMER_CHECK_MS);
+      this.offTimerCheck = setInterval(() => {
+        this.checkOffTimers();
+        this.tickAlerts();
+      }, OFF_TIMER_CHECK_MS);
     });
 
     hbApi.on('shutdown', () => {
@@ -342,13 +345,23 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private checkOffTimers(): void {
     for (const handler of this.handlers.values()) {
       handler.checkOffTimer();
-      handler.tick();
     }
     this.unregister(
       this.accessories.filter(
         (a) => this.handlers.get(a.UUID)?.leaving && a.context.offAt === undefined,
       ),
     );
+  }
+
+  /** Apart from the timers, so a mistake in an alert can't cost an "off". */
+  private tickAlerts(): void {
+    for (const handler of this.handlers.values()) {
+      try {
+        handler.tick();
+      } catch (err: any) {
+        this.log.error('OmniLogic: could not check an alert:', err.message);
+      }
+    }
   }
 
   /** Ask for alarms now and then. A failure here never affects other tiles. */
@@ -793,9 +806,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           { heaterIds: bow.heaters.map((h) => h.systemId) },
         );
       }
-      const alert = (kind: 'pumpAlert' | 'heaterAlert', what: string, alertHours: number | undefined, on: EquipmentRef[]) =>
-        add(kind, { systemId: bow.systemId, name: `${bow.name} ${what}` }, !!alertHours, '', {
-          alertHours,
+      const alert = (kind: 'pumpAlert' | 'heaterAlert', what: string, hours: number | undefined, on: EquipmentRef[]) =>
+        add(kind, { systemId: bow.systemId, name: `${bow.name} ${what}` }, !!hours, '', {
           watchedIds: on.map((e) => e.systemId),
         });
       if (bow.heaters.length) alert('heaterAlert', 'Heater Left On', cfg.heaterAlertHours, bow.heaters);
@@ -815,6 +827,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
     if (cfg.showSpaReady && !found.some(({ ctx }) => ctx.kind === 'spaReady')) {
       this.log.info('OmniLogic: no Spa Ready alert, because the controller lists no spa with a heater.');
+    }
+    if (cfg.pumpAlertHours && !filtered.length) {
+      this.log.info('OmniLogic: no Pump Stopped alert, because the controller lists no filter pump.');
+    }
+    if (cfg.heaterAlertHours && !topology.bows.some((bow) => bow.heaters.length)) {
+      this.log.info('OmniLogic: no Heater Left On alert, because the controller lists no heater.');
     }
     const siteWide = {
       mspSystemId: topology.mspSystemId,

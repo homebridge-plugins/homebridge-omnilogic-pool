@@ -17,6 +17,8 @@ abstract class WatchAccessory extends AlertAccessory {
   protected abstract lasts(snap: TelemetrySnapshot): boolean | undefined;
   protected abstract readonly startsOverUnseen: boolean;
   protected abstract readonly news: string;
+  /** From the settings, because the tile can still hold the ones from before. */
+  protected abstract get hours(): number | undefined;
 
   protected setup(): void {
     super.setup();
@@ -29,8 +31,9 @@ abstract class WatchAccessory extends AlertAccessory {
 
   protected onNewTelemetry(snap: TelemetrySnapshot): void {
     const now = snap.timestamp;
+    const { hours } = this;
     const lasts = this.lasts(snap);
-    if (lasts === undefined) return;
+    if (lasts === undefined || !hours) return;
     if (!lasts) {
       this.goodChecks += 1;
       // One odd reply must not start the count again.
@@ -40,11 +43,17 @@ abstract class WatchAccessory extends AlertAccessory {
     this.goodChecks = 0;
     const context = this.accessory.context;
     const { watchSince: since, watchSeenAt: seenAt } = context;
-    const isUnseen = this.startsOverUnseen && now - (seenAt ?? 0) > UNSEEN_MS;
+    const unseen = now - (seenAt ?? now);
+    const isLongUnseen = unseen > UNSEEN_MS;
     // The clock can also have been set back.
-    if (since === undefined || since > now || isUnseen) context.watchSince = now;
+    if (since === undefined || since > now || (isLongUnseen && this.startsOverUnseen)) {
+      context.watchSince = now;
+    } else if (isLongUnseen) {
+      // Go on from where it was, without the time that nobody saw.
+      context.watchSince = since + unseen;
+    }
     context.watchSeenAt = now;
-    const hasLasted = now - context.watchSince! >= this.ctx.alertHours! * HOUR_MS;
+    const hasLasted = now - context.watchSince! >= hours * HOUR_MS;
     // An alert stays open until it is over, also after a gap or with more hours.
     if (hasLasted || context.alertOpen === undefined) this.set(hasLasted);
     else if (since === undefined || now - this.savedAt >= SAVE_EVERY_MS) this.keep();
@@ -60,7 +69,7 @@ abstract class WatchAccessory extends AlertAccessory {
 
   private set(isOpen: boolean): void {
     if (this.ctx.alertOpen === isOpen) return;
-    if (isOpen) this.platform.log.info(`${this.ctx.name}: ${this.news} for ${this.ctx.alertHours} hours.`);
+    if (isOpen) this.platform.log.info(`${this.ctx.name}: ${this.news} for ${this.hours} hours.`);
     else if (this.ctx.alertOpen) this.platform.log.info(`${this.ctx.name}: this is over.`);
     this.accessory.context.alertOpen = this.isOpen = isOpen;
     this.keep();
@@ -85,6 +94,9 @@ export class PumpAlertAccessory extends WatchAccessory {
   // It may have run while nobody could see it.
   protected readonly startsOverUnseen = true;
   protected readonly news = 'the plugin has not seen the filter pump run';
+  protected get hours(): number | undefined {
+    return this.platform.config.pumpAlertHours;
+  }
 
   protected lasts(snap: TelemetrySnapshot): boolean | undefined {
     const isOn = this.anyOn(snap);
@@ -96,6 +108,9 @@ export class PumpAlertAccessory extends WatchAccessory {
 export class HeaterAlertAccessory extends WatchAccessory {
   protected readonly startsOverUnseen = false;
   protected readonly news = 'the heater has been switched on';
+  protected get hours(): number | undefined {
+    return this.platform.config.heaterAlertHours;
+  }
 
   protected lasts(snap: TelemetrySnapshot): boolean | undefined {
     return this.anyOn(snap);
@@ -129,16 +144,19 @@ export class OfflineAlertAccessory extends AlertAccessory {
     const gap = now - this.tickedAt;
     this.tickedAt = now;
     if (gap > SLEPT_MS || gap < 0) this.tryingSince = now;
-    const seenAt = this.platform.latestTelemetry?.timestamp;
-    const waited = now - Math.max(seenAt ?? 0, this.tryingSince);
-    if (waited >= OFFLINE_MS && !this.platform.isCurrent(seenAt)) this.set(true);
+    const seenAt = this.platform.latestTelemetry?.timestamp ?? 0;
+    // A status from the future means that the clock was set back.
+    const since = Math.max(seenAt > now ? 0 : seenAt, this.tryingSince);
+    // With slow checks, a few of them have to fail first.
+    if (now - since < OFFLINE_MS || this.platform.isCurrent(since)) return;
+    this.set(true, Math.round((now - since) / 60_000));
   }
 
-  private set(isOpen: boolean): void {
+  private set(isOpen: boolean, minutes = 0): void {
     if (this.ctx.alertOpen === isOpen) return;
     const wasOpen = this.isOpen;
     this.accessory.context.alertOpen = this.isOpen = isOpen;
-    if (isOpen) this.platform.log.info(`${this.ctx.name}: no pool status for 15 minutes.`);
+    if (isOpen) this.platform.log.info(`${this.ctx.name}: no pool status for ${minutes} minutes.`);
     if (wasOpen !== isOpen) this.save();
     this.publish();
   }
