@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick your light's color or show.** Choose favorites under *Light Colors
+  and Shows* in the plugin settings, and each becomes a switch you can use in
+  the Home app, with Siri, in scenes and in automations. (#19)
+- **Dim your lights** from the Home app, on lights that support it. (#19)
+- The log lists your light's model and its shows each time the plugin starts.
+
+### Fixed
+
+- **Pumps turn on at their own speed.** Turning a pump on used to force it to
+  100%, even when it was already running slower.
+- **A command counts as done only when Hayward confirms it.** An error page
+  used to count as success, so a heater could show "off" while still running.
+- Updated the XML parser (fast-xml-parser 5), clearing the remaining security
+  advisory in what gets installed. (#22)
+- Water features driven by a valve should no longer always show as off.
+
 ## [1.1.0] - 2026-12-30
 
 **Recommended for everyone.** Before this version, changes at the pool didn't

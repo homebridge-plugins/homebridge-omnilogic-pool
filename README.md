@@ -66,6 +66,7 @@ equipment automatically and exposes them as HomeKit accessories.
 | `pollIntervalSeconds` | `30` | Telemetry poll cadence. Min `15`. Values below `30` may trigger Hayward rate limiting. |
 | `temperatureUnits` | `F` | `F` or `C` — affects what HomeKit displays for heater setpoints. |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none`. |
+| `lightShows` | `[]` | Light colors and shows to add as switches, such as `["Deep Blue Sea", "Mardi Gras"]`. The ones your light has are logged at startup. |
 | `exposeHeaters` | `true` | Expose heaters as Thermostats. |
 | `exposeLights` | `true` | Expose ColorLogic lights as Lightbulbs. |
 | `exposePumps` | `true` | Expose filter and auxiliary pumps. |
@@ -84,7 +85,7 @@ equipment automatically and exposes them as HomeKit accessories.
 | Auxiliary pump | Switch | On/off |
 | Relay | Switch | On/off |
 | Chlorinator | Switch | On/off (status only on some firmwares) |
-| ColorLogic light | Lightbulb | On/off (the controller resumes its last show) |
+| ColorLogic light | Lightbulb, plus a Switch per chosen show | On/off (the controller resumes its last show), color and show selection, brightness on V2 lights |
 | Body of water (water temp) | Temperature Sensor | Read-only |
 
 ## One clear pool temperature in Apple Home
@@ -148,6 +149,7 @@ src/
   omnilogic-api.ts           # SOAP/XML client (login, MSP, telemetry, set commands)
   token-store.ts             # Disk-backed token cache (mode 0600, atomic writes)
   settings.ts                # Constants
+  light-shows.ts             # Which shows each light model has
   types.ts                   # Config + accessory context types
   accessories/
     base-accessory.ts          # Per-accessory SET mutex + post-SET refresh hook
@@ -199,6 +201,7 @@ with `axios` + `fast-xml-parser`. Methods used:
 - `SetHeaterEnable`
 - `SetUIHeaterCmd`
 - `SetUIEquipmentCmd`
+- `SetStandAloneLightShow` / `SetStandAloneLightShowV2`
 
 The MSP and telemetry responses wrap the meaningful payload as a
 string-encoded XML fragment inside a `<Parameter dataType="XML">`

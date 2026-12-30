@@ -130,6 +130,22 @@ describe('extractParameters / firstString / firstNumber', () => {
 });
 
 describe('extractEmbeddedPayload', () => {
+  it('reads a large entity-encoded config', () => {
+    // fast-xml-parser 4 gave up after 1000 entities.
+    const relays = Array.from(
+      { length: 300 },
+      (_, i) => `<Relay><System-Id>${i + 1}</System-Id></Relay>`,
+    ).join('');
+    const inner = `<MSPConfig>${relays}</MSPConfig>`
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const found = extractEmbeddedPayload(
+      `<Response><Parameters><Parameter name="c" dataType="XML">${inner}</Parameter></Parameters></Response>`,
+      ['MSPConfig'],
+    );
+    assert.equal(found.Relay.length, 300);
+  });
+
   it('finds an inline nested element', () => {
     const xml = `
       <Response>
