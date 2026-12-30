@@ -22,6 +22,11 @@ check that Hayward's app shows your controller as online. (#67)
   the spa spill into the pool, tick it under **Change what appears**. It is off
   unless you choose it. Nobody has tried it on a real pool yet, and it can work
   the wrong way round if your valve is plumbed in reverse. (#59)
+- **Keep control when the internet is down.** Add your controller's address, and
+  the plugin uses your home network while Hayward can't be reached. This is
+  optional: without the address, nothing changes. Not confirmed on a real
+  controller yet.
+  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md) (#64)
 - **Guides** for Siri and for light colors.
 
 ### Changed

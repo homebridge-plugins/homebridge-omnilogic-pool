@@ -83,7 +83,6 @@ export class HeaterAccessory extends BaseAccessory {
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     const bow = this.bowTelemetry(snap);
-    this.saysOn = undefined;
     if (!node && !bow) return;
 
     const reportedF =
@@ -94,13 +93,6 @@ export class HeaterAccessory extends BaseAccessory {
       Number(node?.['@_Current-Set-Point']) ||
       Number(node?.['@_currentSetPoint']) ||
       Number(node?.['@_settingsTemp']);
-    const enableStr = String(node?.['@_enable'] ?? '').toLowerCase();
-    const enabled =
-      Number(node?.['@_enable']) === 1 ||
-      enableStr === 'true' ||
-      enableStr === 'yes' ||
-      enableStr === 'on' ||
-      Number(node?.['@_heaterState']) === 1;
 
     if (Number.isFinite(reportedF) && reportedF > 0) {
       this.accessory.context.lastTempC = this.fToC(reportedF);
@@ -110,17 +102,32 @@ export class HeaterAccessory extends BaseAccessory {
       this.report(this.targetTempC, this.fToC(setpointF));
     }
     // A reply without it must not show a running heater as off.
-    const says = enableStr !== '' || node?.['@_heaterState'] !== undefined;
-    this.saysOn = says ? enabled : undefined;
-    if (says) this.report(this.enabled, enabled);
+    const enabled = this.reportsOn(snap);
+    if (enabled !== undefined) this.report(this.enabled, enabled);
     this.isHeating = this.readBurners(snap);
     this.publish();
   }
 
-  private saysOn: boolean | undefined;
+  protected reportsOn(snap: TelemetrySnapshot): boolean | undefined {
+    const node = this.telemetryNode(snap);
+    const enable = String(node?.['@_enable'] ?? '').toLowerCase();
+    if (enable === '' && node?.['@_heaterState'] === undefined) return undefined;
+    return ['true', 'yes', 'on'].includes(enable) || Number(enable) === 1 || Number(node['@_heaterState']) === 1;
+  }
 
-  protected reportsOn(): boolean | undefined {
-    return this.saysOn;
+  private saidTooWarm = false;
+
+  confirm(snap: TelemetrySnapshot): void {
+    super.confirm(snap);
+    if (!snap.fromHome) return;
+    const setF = Number(this.telemetryNode(snap)?.['@_Current-Set-Point']);
+    const isTooWarm = setF > this.limitsF.max && this.reportsOn(snap) === true;
+    if (isTooWarm && !this.saidTooWarm) {
+      this.platform.log.warn(
+        `${this.ctx.name}: it is on and set to ${setF}°F, above the maximum of ${this.limitsF.max}°F. Someone may have set this at the controller.`,
+      );
+    }
+    this.saidTooWarm = isTooWarm;
   }
 
   /** Whether it is heating now, or undefined if the controller doesn't say. */
@@ -217,6 +224,7 @@ export class HeaterAccessory extends BaseAccessory {
         equipmentId,
         want,
         deadline,
+        this.limitsF.max,
       );
     }, !want);
     if (!want) this.offTimer.offAccepted(starts);

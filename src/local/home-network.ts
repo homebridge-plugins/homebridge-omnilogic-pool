@@ -1,0 +1,687 @@
+import { Logger } from 'homebridge';
+import { HaywardError, RefusedError, SignInError } from '../errors';
+import { describeXml, maskSecrets } from '../log-privacy';
+import type { OmniLogicApi, TelemetrySnapshot } from '../omnilogic-api';
+import type { PoolApi } from '../pool-api';
+import { NotHereError } from '../pool-api';
+import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
+import { isSpillingOver, isValveTurning } from '../spillover';
+import { disagree, isWindingDown, saysAnyOn, saysOn } from '../status';
+import { AccessoryContext } from '../types';
+import { BackyardTopology } from '../xml-utils';
+import { LocalController, WrongControllerError } from './controller';
+import { KnownPart, mostCommonSite, partsOf, partsOfTiles } from './identity';
+import { InterruptedError, LocalError, LocalLink } from './protocol';
+
+const HOME_READ_MS = 10_000;
+/** An "off" also goes the other way when this much time is left. */
+const RESERVE_MS = 3_500;
+/** Too little time left to try anything else. */
+const TOO_LATE_MS = 500;
+/** This many failures in a row before Hayward counts as down. */
+const OUTAGES = 2;
+/** Failures closer together than this are one and the same. */
+const OUTAGE_GAP_MS = 4_000;
+const MAX_CHECK_GAP_MS = 10 * 60_000;
+/** Both can be a moment behind, so this long before saying that they differ. */
+const DIFFERENT_MS = 3 * 60_000;
+const DIFFERENT_READINGS = 3;
+/** Two statuses further apart than this can't be compared. */
+const TOGETHER_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const PROBE_GAP_MS = 60_000;
+const MAX_PROBE_GAP_MS = 5 * 60_000;
+const RELAPSE_MS = 15 * 60_000;
+/** When to look whether an "off" worked, each counted from the last. */
+const LOOK_AFTER_MS = [5_000, 15_000, 40_000, 60_000];
+/** An "on" without an answer can still arrive this much later. */
+const LATE_ON_MS = 2 * 60_000;
+
+export interface HomeNetworkOptions {
+  cloud: OmniLogicApi;
+  address: string;
+  port: number;
+  log: Logger;
+  debug: boolean;
+  /** Saved tiles that belong to this account. */
+  tiles(): AccessoryContext[];
+  /** For what the owner has to see even with logs off. */
+  realLog: Logger;
+  /** Something new was read there. */
+  onRead(): void;
+}
+
+/**
+ * Hayward's cloud first, and the controller on the home network when Hayward
+ * can't be reached. Tiles use this like the cloud alone.
+ * Reading at home runs beside the cloud and is never waited for while Hayward
+ * works, so an address that is wrong changes nothing.
+ */
+export class HomeNetwork implements PoolApi {
+  readonly cloud: OmniLogicApi;
+  private readonly link: LocalLink;
+  private readonly controller: LocalController;
+  private route: 'cloud' | 'home' = 'cloud';
+  private site: number | null = null;
+  /** The pool as Hayward described it. Better proof than saved tiles. */
+  private fromCloud: KnownPart[] | null = null;
+  private savedTiles: KnownPart[] | null = null;
+
+  private outages = 0;
+  private lastOutage = -Infinity;
+  private returnedAt = -Infinity;
+  private neededAnswers = 2;
+  private answers = 0;
+  private probing = false;
+  private probeFailures = 0;
+  private probeNotBefore = 0;
+  private homeFailures = 0;
+
+  private isReady = false;
+  /** It was the owner's pool at least once since the start. */
+  private wasReady = false;
+  private checking = false;
+  private checkFailures = 0;
+  private checkedAt = -Infinity;
+  private checkNotBefore = 0;
+  private saidState = '';
+  private readonly saidAt = new Map<string, number>();
+  private saidLogin = false;
+  private cloudSnap: TelemetrySnapshot | null = null;
+  private compared: TelemetrySnapshot | null = null;
+  private different: { since: number; readings: number } | null = null;
+  private saidDifference = false;
+
+  constructor(private readonly options: HomeNetworkOptions) {
+    this.cloud = options.cloud;
+    this.link = new LocalLink(options.address, options.port);
+    this.controller = new LocalController(
+      this.link,
+      () => this.fromCloud ?? this.saved(),
+      (what, xml) => {
+        this.remember(`${what} at home: ok`);
+        if (options.debug) {
+          const text = maskSecrets(describeXml(xml), [options.address, this.site]);
+          options.log.info(`OmniLogic ${what} answer from your home network:\n${text}`);
+        }
+      },
+    );
+  }
+
+  get recent(): string[] {
+    return this.cloud.recent;
+  }
+
+  get homeSnapshot(): TelemetrySnapshot | null {
+    return this.controller.snapshot;
+  }
+
+  /** Whether the controller itself can be asked, so Hayward proves nothing. */
+  get isReliable(): boolean {
+    return this.isReady;
+  }
+
+  get isHome(): boolean {
+    return this.route === 'home';
+  }
+
+  private isStopped = false;
+
+  stop(): void {
+    this.isStopped = true;
+    this.cloud.stop();
+    this.link.stop();
+    for (const off of this.offs) this.drop(off);
+  }
+
+  // ----- reading -----------------------------------------------------------
+
+  async getSites(): Promise<number[]> {
+    this.quietly(() => {
+      this.site ??= mostCommonSite(this.options.tiles());
+      this.saved();
+    });
+    this.checkSoon();
+    if (this.route === 'home') {
+      void this.probe();
+      return [this.site!];
+    }
+    try {
+      const sites = await this.cloud.getSites();
+      this.cloudAnswered();
+      return sites;
+    } catch (err) {
+      if (!this.isDown(err) || this.site === null) throw err;
+      this.goHome('Hayward can\'t be reached');
+      return [this.site];
+    }
+  }
+
+  async getMspConfig(mspSystemId: number): Promise<BackyardTopology> {
+    this.site = mspSystemId;
+    if (this.route === 'home') return this.controller.topology(mspSystemId);
+    try {
+      const topology = await this.cloud.getMspConfig(mspSystemId);
+      this.cloudAnswered();
+      this.quietly(() => {
+        // Compare again, now with what Hayward says.
+        this.isReady = false;
+        this.checkNotBefore = 0;
+        this.fromCloud = partsOf(topology);
+        this.controller.forget();
+      });
+      return topology;
+    } catch (err) {
+      this.isDown(err);
+      throw err;
+    }
+  }
+
+  async getTelemetry(mspSystemId: number): Promise<TelemetrySnapshot> {
+    this.checkSoon();
+    if (this.route === 'home') {
+      void this.probe();
+      return this.readHome();
+    }
+    try {
+      const snap = await this.cloud.getTelemetry(mspSystemId);
+      this.cloudAnswered();
+      this.cloudSnap = snap;
+      this.quietly(() => this.compareRoutes());
+      return snap;
+    } catch (err) {
+      if (!this.isDown(err)) throw err;
+      try {
+        const snap = await this.controller.check(deadlineIn(HOME_READ_MS));
+        this.goHome('Hayward can\'t be reached');
+        this.tell();
+        return snap;
+      } catch {
+        this.isReady = false;
+        throw err;
+      }
+    }
+  }
+
+  async getAlarmCount(mspSystemId: number): Promise<number> {
+    if (this.route === 'home') {
+      throw new NotHereError('Alarms only come from Hayward, which can\'t be reached now.');
+    }
+    return this.cloud.getAlarmCount(mspSystemId);
+  }
+
+  private async readHome(): Promise<TelemetrySnapshot> {
+    const { snapshot } = this.controller;
+    try {
+      const snap = await this.controller.check(deadlineIn(HOME_READ_MS));
+      this.homeFailures = 0;
+      this.isReady = this.wasReady = true;
+      this.tell();
+      return snap;
+    } catch (err: any) {
+      if (err instanceof InterruptedError && snapshot) return snapshot;
+      this.homeFailures += 1;
+      if (this.homeFailures >= 3 || err instanceof WrongControllerError) {
+        this.isReady = false;
+        this.leaveHome(`the controller can't be used on your home network either. ${err.message}`, 'warn');
+      }
+      throw err;
+    }
+  }
+
+  /** Extra work beside the cloud. A mistake in it must not cost a tile. */
+  private quietly(run: () => void): void {
+    try {
+      run();
+    } catch (err: any) {
+      this.isReady = false;
+      this.options.log.debug('OmniLogic: a problem in the home network part.', err?.name);
+    }
+  }
+
+  // ----- which way ---------------------------------------------------------
+
+  private cloudAnswered(): void {
+    this.outages = 0;
+    this.saidLogin = false;
+  }
+
+  /** Count a failure. True once Hayward is down and the home network works. */
+  private isDown(err: unknown): boolean {
+    // A refusal, or being too busy, says nothing about the failures before it.
+    if (!(err instanceof HaywardError) || !err.outage) return false;
+    if (Date.now() - this.lastOutage >= OUTAGE_GAP_MS) {
+      this.outages += 1;
+      this.lastOutage = Date.now();
+      this.checkSoon(true);
+    }
+    return this.outages >= OUTAGES && this.isReady;
+  }
+
+  /**
+   * Hayward can go on sending an old status with a new time when the controller
+   * isn't connected to it. That is only worth a line in the log: nobody knows
+   * yet whether the two always write the same thing in the same way.
+   */
+  private compareRoutes(): void {
+    const { cloudSnap } = this;
+    const home = this.controller.snapshot;
+    if (this.saidDifference || this.route === 'home' || !this.isReady) return;
+    if (!cloudSnap || !home || cloudSnap === this.compared) return;
+    if (Math.abs(cloudSnap.timestamp - home.timestamp) > TOGETHER_MS) return;
+    this.compared = cloudSnap;
+    if (!disagree(cloudSnap.byId, home.byId)) {
+      this.different = null;
+      return;
+    }
+    this.different ??= { since: Date.now(), readings: 0 };
+    this.different.readings += 1;
+    if (this.different.readings < DIFFERENT_READINGS || Date.now() - this.different.since < DIFFERENT_MS) return;
+    this.saidDifference = true;
+    this.options.log.warn(
+      'OmniLogic: for some minutes, Hayward has shown something else than the controller on your home network. The plugin goes on using Hayward, so tiles can be out of date. Check whether the OmniLogic app shows your controller as online.',
+    );
+  }
+
+  private goHome(why: string): void {
+    if (this.route === 'home') return;
+    this.route = 'home';
+    this.different = null;
+    this.homeFailures = 0;
+    this.answers = 0;
+    this.probeFailures = 0;
+    this.probeNotBefore = Date.now() + PROBE_GAP_MS;
+    // It just came back and failed again, so be slower to believe it.
+    this.neededAnswers =
+      Date.now() - this.returnedAt < RELAPSE_MS ? Math.min(this.neededAnswers * 2, 8) : 2;
+    this.options.log.warn(
+      `OmniLogic: ${why}, so the plugin now controls your pool over your home network.`,
+    );
+  }
+
+  private leaveHome(why: string, level: 'info' | 'warn' = 'info'): void {
+    if (this.route === 'cloud') return;
+    this.route = 'cloud';
+    this.options.log[level](`OmniLogic: the plugin uses Hayward again: ${why}`);
+  }
+
+  /** Ask Hayward now and then whether it is back. Never waited for. */
+  private async probe(): Promise<void> {
+    if (this.probing || this.site === null || Date.now() < this.probeNotBefore) return;
+    this.probing = true;
+    let wait = PROBE_GAP_MS;
+    try {
+      const snap = await this.cloud.getTelemetry(this.site);
+      this.saidLogin = false;
+      // It can show an old status for a while, or for hours.
+      const home = await this.controller.check(deadlineIn(HOME_READ_MS)).catch(() => null);
+      if (home) this.answers = disagree(snap.byId, home.byId) ? 0 : this.answers + 1;
+    } catch (err: any) {
+      this.answers = 0;
+      this.probeFailures += 1;
+      wait = Math.min(PROBE_GAP_MS * 2 ** (this.probeFailures - 1), MAX_PROBE_GAP_MS);
+      // The pool works at home, but the owner still has to know.
+      if (err instanceof SignInError && !err.outage && !this.saidLogin) {
+        this.saidLogin = true;
+        this.options.realLog.warn(`OmniLogic: ${err.message} Until then, the plugin keeps using your home network.`);
+      }
+      wait = Math.max(wait, err?.retryInMs ?? 0);
+    } finally {
+      this.probing = false;
+    }
+    this.probeNotBefore = Date.now() + wait;
+    if (this.answers < this.neededAnswers || this.route === 'cloud') return;
+    this.outages = 0;
+    this.returnedAt = Date.now();
+    this.leaveHome('it answers again.');
+  }
+
+  // ----- looking at the home network in the background ----------------------
+
+  private checkSoon(isUrgent = false): void {
+    const now = Date.now();
+    if (this.checking || this.route === 'home') return;
+    if (isUrgent ? now - this.checkedAt < OUTAGE_GAP_MS : now < this.checkNotBefore) return;
+    void this.checkHome();
+  }
+
+  private async checkHome(): Promise<void> {
+    this.checking = true;
+    this.checkedAt = Date.now();
+    try {
+      await this.controller.check(deadlineIn(HOME_READ_MS));
+      this.isReady = this.wasReady = true;
+      this.checkFailures = 0;
+      this.checkNotBefore = 0;
+      this.compareRoutes();
+      this.sayState(
+        'ok',
+        `the controller also answers on your home network (firmware ${this.controller.firmware}). The plugin uses that when Hayward can't be reached.`,
+      );
+      this.tell();
+    } catch (err: any) {
+      if (err instanceof InterruptedError) return;
+      this.isReady = false;
+      this.checkFailures += 1;
+      this.checkNotBefore = Date.now() + Math.min(30_000 * 2 ** (this.checkFailures - 1), MAX_CHECK_GAP_MS);
+      this.options.log.debug('OmniLogic: the home network check failed.', String(err?.message));
+      if (err instanceof WrongControllerError || this.checkFailures >= 2) {
+        const why = err instanceof HaywardError ? err.message : 'Something went wrong in the plugin.';
+        this.sayState('bad', `the controller address in your settings can't be used, so the plugin only has Hayward's cloud. ${why}`);
+      }
+    } finally {
+      this.checking = false;
+    }
+  }
+
+  /** One line for each time this changes, and at most one a day of each kind. */
+  private sayState(state: 'ok' | 'bad', text: string): void {
+    if (this.saidState === state) return;
+    this.saidState = state;
+    if (Date.now() - (this.saidAt.get(state) ?? -Infinity) < DAY_MS) return;
+    this.saidAt.set(state, Date.now());
+    this.options.log[state === 'ok' ? 'info' : 'warn'](`OmniLogic: ${text}`);
+  }
+
+  private tell(): void {
+    try {
+      this.options.onRead();
+    } catch (err: any) {
+      this.options.log.error('OmniLogic: could not use a status from your home network:', err.message);
+    }
+  }
+
+  private saved(): KnownPart[] {
+    if (!this.savedTiles?.length) {
+      this.savedTiles = partsOfTiles(this.options.tiles().filter((t) => t.mspSystemId === this.site));
+    }
+    return this.savedTiles;
+  }
+
+  private remember(line: string): void {
+    this.recent.push(line);
+    if (this.recent.length > 15) this.recent.shift();
+  }
+
+  // ----- commands ----------------------------------------------------------
+
+  setHeaterEnable(
+    msp: number, bow: number, heater: number, enabled: boolean, deadline = deadlineIn(COMMAND_TIMEOUT_MS), maxF?: number,
+  ): Promise<void> {
+    return this.command(msp, about(heater), !enabled, deadline,
+      (d) => this.cloud.setHeaterEnable(msp, bow, heater, enabled, d),
+      (d) => this.controller.setHeaterEnable(bow, heater, enabled, d, maxF));
+  }
+
+  setHeaterSetpoint(msp: number, bow: number, heater: number, temperature: number, deadline = deadlineIn(COMMAND_TIMEOUT_MS)): Promise<void> {
+    // This doesn't turn it on, so it changes nothing about an earlier "off".
+    return this.command(msp, { ...about(heater), touches: [] }, false, deadline,
+      (d) => this.cloud.setHeaterSetpoint(msp, bow, heater, temperature, d),
+      (d) => this.controller.setHeaterSetpoint(bow, heater, temperature, d));
+  }
+
+  setEquipmentState(msp: number, bow: number, equipment: number, value: number, deadline = deadlineIn(COMMAND_TIMEOUT_MS)): Promise<void> {
+    return this.command(msp, about(equipment), value === 0, deadline,
+      (d) => this.cloud.setEquipmentState(msp, bow, equipment, value, d),
+      (d) => this.controller.setEquipmentState(bow, equipment, value, d));
+  }
+
+  setLightShow(
+    msp: number, bow: number, light: number,
+    look: { show: number; speed: number; brightness: number; v2: boolean },
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
+  ): Promise<void> {
+    return this.command(msp, about(light), false, deadline,
+      (d) => this.cloud.setLightShow(msp, bow, light, look, d),
+      (d) => this.controller.setLightShow(bow, light, look, d));
+  }
+
+  setSpillover(msp: number, bow: number, speed: number, deadline = deadlineIn(COMMAND_TIMEOUT_MS), pumpId?: number): Promise<void> {
+    return this.command(msp, aboutSpillover(bow, pumpId), speed === 0, deadline,
+      (d) => this.cloud.setSpillover(msp, bow, speed, d),
+      (d) => this.controller.setSpillover(bow, speed, d));
+  }
+
+  /**
+   * One command on one route. An "on" goes to the other route only if it
+   * certainly wasn't sent. An "off" is worth sending twice.
+   */
+  private async command(
+    msp: number,
+    target: Target,
+    isOff: boolean,
+    deadline: Deadline,
+    byCloud: Send,
+    atHome: Send,
+  ): Promise<void> {
+    // A tile from another pool must never reach this controller.
+    if (msp !== this.site) return byCloud(deadline);
+    const viaCloud: Send = async (d) => {
+      try {
+        await byCloud(d);
+        this.cloudAnswered();
+      } catch (err) {
+        // One that was cut off here says nothing about Hayward.
+        if (d.at) this.isDown(err);
+        throw err;
+      }
+    };
+    if (!isOff) return this.turnOn(target.touches, deadline, (d) => this.sendOn(d, viaCloud, atHome));
+    await this.turnOff(target, atHome, deadline, (d, again) => this.sendOff(d, again, viaCloud, atHome));
+  }
+
+  private async sendOn(deadline: Deadline, viaCloud: Send, atHome: Send): Promise<void> {
+    if (this.route === 'home') return atHome(deadline);
+    const wasReady = this.isReady;
+    try {
+      await viaCloud(deadline);
+    } catch (err) {
+      const isDown = this.outages >= OUTAGES && this.isReady;
+      const wasSent = !(err instanceof HaywardError) || err.outage !== 'not sent';
+      if (!wasReady || !isDown || wasSent || deadline.at - Date.now() <= TOO_LATE_MS) throw err;
+      await atHome(deadline);
+      this.sayDetour();
+    }
+  }
+
+  /** `again` is the time limit for a second copy, which a newer "on" stops. */
+  private async sendOff(deadline: Deadline, again: Deadline, viaCloud: Send, atHome: Send): Promise<void> {
+    if (this.route === 'home') {
+      await firstToWork(deadline, again, atHome, viaCloud);
+    } else if (!this.wasReady) {
+      await viaCloud(deadline);
+    } else if ((await firstToWork(deadline, again, viaCloud, atHome)) === 2) {
+      this.sayDetour();
+    }
+  }
+
+  private sayDetour(): void {
+    this.options.log.info('OmniLogic: Hayward did not confirm that command, so it went over your home network.');
+  }
+
+  /**
+   * A tile keeps its own commands in order. Spillover and its pump have two
+   * tiles, and an "off" is looked at again later, so more is needed here: an old
+   * "on" must not undo a newer "off", and the other way around.
+   */
+  private readonly starts = new Set<{ touches: number[]; deadline: Deadline }>();
+  /** Each "on" without an answer. Nobody knows whether or when it arrives. */
+  private unanswered: { touches: number[]; at: number }[] = [];
+  private readonly offs = new Set<Off>();
+
+  private async turnOn(touches: number[], deadline: Deadline, send: Send): Promise<void> {
+    const ended = [...this.offs].filter((off) => off.touches.some((id) => touches.includes(id)));
+    for (const off of ended) this.drop(off);
+    const start = { touches, deadline };
+    this.starts.add(start);
+    try {
+      await send(deadline);
+    } catch (err) {
+      const never =
+        err instanceof RefusedError ||
+        (err instanceof LocalError ? !err.sent : err instanceof HaywardError && err.outage === 'not sent');
+      // Then the "off" before it is still the last thing that counts.
+      if (never) for (const off of ended) this.resume(off);
+      else this.unanswered.push({ touches, at: Date.now() });
+      throw err;
+    } finally {
+      this.starts.delete(start);
+    }
+  }
+
+  private async turnOff(
+    target: Target,
+    atHome: Send,
+    deadline: Deadline,
+    send: (deadline: Deadline, again: Deadline) => Promise<void>,
+  ): Promise<void> {
+    const { id } = target;
+    for (const off of this.offs) if (off.id === id && off.tries) this.drop(off);
+    // Known from the start, so that a newer "on" finds it.
+    const off: Off = { ...target, atHome, isLateOn: false, isOver: false, isSent: false, isOn: false, tries: 0 };
+    this.offs.add(off);
+    for (const start of this.starts) {
+      if (!start.touches.includes(id)) continue;
+      off.isLateOn = true;
+      start.deadline.at = 0;
+      start.deadline.abort?.();
+    }
+    try {
+      await send(deadline, unlessOver(off, deadline));
+    } finally {
+      off.isSent = true;
+      this.unanswered = this.unanswered.filter((on) => Date.now() - on.at < LATE_ON_MS);
+      off.isLateOn ||= this.unanswered.some((on) => on.touches.includes(id));
+      const hasNewer = [...this.offs].some((other) => other !== off && other.id === id);
+      // An accepted "off" proves nothing, so look in any case. Cut short means
+      // that a newer command took over.
+      if (off.isOver || hasNewer || !deadline.at || !this.wasReady) this.drop(off);
+      else this.lookLater(off);
+    }
+  }
+
+  /**
+   * Look at the controller itself after an "off", and send it again if it is
+   * still on. This covers an "off" that got lost, one that was acknowledged and
+   * then ignored, one that Hayward accepted but couldn't pass on, and an old
+   * "on" that arrived after it. A newer "on" ends it.
+   */
+  private lookLater(off: Off): void {
+    if (off.isOver) return;
+    if (off.tries >= LOOK_AFTER_MS.length) {
+      this.drop(off);
+      if (off.isOn) {
+        this.options.log.warn(
+          `OmniLogic: Equipment ID ${off.id} was still on after several "off" commands. Turn it off at the controller if it should be off.`,
+        );
+      }
+      return;
+    }
+    clearTimeout(off.timer);
+    off.timer = setTimeout(() => {
+      void this.lookNow(off).finally(() => this.lookLater(off));
+    }, LOOK_AFTER_MS[off.tries]);
+    off.tries += 1;
+  }
+
+  private async lookNow(off: Off): Promise<void> {
+    try {
+      const snap = await this.controller.check(deadlineIn(HOME_READ_MS));
+      if (off.isOver) return;
+      const state = off.look(snap);
+      off.isOn = state === 'on';
+      // More "off" commands could cut short how a pump cools a heater down.
+      if (state === 'stopping' || (state === 'off' && !off.isLateOn)) return this.drop(off);
+      // Without a state, one more "off" is all that can be done.
+      if (state === 'off' || state === 'moving' || (state === 'unknown' && off.tries > 1)) return;
+      await off.atHome(unlessOver(off, deadlineIn(COMMAND_TIMEOUT_MS)));
+      this.options.log.info('OmniLogic: something may still have been on after an "off", so the plugin sent it again over your home network.');
+    } catch (err: any) {
+      this.options.log.debug('OmniLogic: could not look whether an "off" worked.', String(err?.message));
+    }
+  }
+
+  private resume(off: Off): void {
+    if (this.isStopped || [...this.offs].some((other) => other.id === off.id)) return;
+    off.isOver = false;
+    // One that is still being sent goes on by itself.
+    this.offs.add(off);
+    if (off.isSent) this.lookLater(off);
+  }
+
+  private drop(off: Off): void {
+    clearTimeout(off.timer);
+    off.isOver = true;
+    this.offs.delete(off);
+  }
+}
+
+type Send = (deadline: Deadline) => Promise<void>;
+type State = 'on' | 'off' | 'stopping' | 'moving' | 'unknown';
+
+/** What a command is about. */
+interface Target {
+  id: number;
+  /** The equipment an "on" for this turns on, or an "off" for this turns off. */
+  touches: number[];
+  look(snap: TelemetrySnapshot): State;
+}
+
+const toState = (isOn: boolean | undefined): State => (isOn === undefined ? 'unknown' : isOn ? 'on' : 'off');
+
+const about = (id: number): Target => ({
+  id,
+  touches: [id],
+  look: (snap) => {
+    const node = snap.byId.get(id);
+    return isWindingDown(node) ? 'stopping' : toState(saysAnyOn(node));
+  },
+});
+
+/** The pump reports it, and also runs or stops with it. */
+const aboutSpillover = (bow: number, pumpId = -1): Target => ({
+  id: bow,
+  touches: [bow, pumpId],
+  look: (snap) => {
+    const node = snap.byId.get(pumpId);
+    if (isWindingDown(node)) return 'stopping';
+    if (isValveTurning(node)) return 'moving';
+    const isRunning = saysOn(node);
+    return toState(isRunning === undefined ? undefined : isSpillingOver(node, isRunning));
+  },
+});
+
+/** An "off", from before it is sent until it is sure or a newer "on" ends it. */
+interface Off extends Target {
+  atHome: Send;
+  isLateOn: boolean;
+  isOver: boolean;
+  /** Its first copies are done, whatever came of them. */
+  isSent: boolean;
+  /** At the last look. */
+  isOn: boolean;
+  tries: number;
+  timer?: NodeJS.Timeout;
+}
+
+const unlessOver = (off: Off, deadline: Deadline): Deadline => ({
+  get at() {
+    return off.isOver ? 0 : deadline.at;
+  },
+});
+
+/**
+ * Try one way, and the other one beside it once the first fails or is slow.
+ * Returns which one worked first, or fails with what the first one said.
+ */
+async function firstToWork(deadline: Deadline, again: Deadline, first: Send, second: Send): Promise<1 | 2> {
+  const one = first(deadline).then(() => 1 as const);
+  let timer: NodeJS.Timeout | undefined;
+  const slow = new Promise<'slow'>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, deadline.at - Date.now() - RESERVE_MS), 'slow');
+  });
+  const result = await Promise.race([one.catch(() => 'failed' as const), slow]);
+  clearTimeout(timer);
+  if (result === 1 || again.at - Date.now() <= TOO_LATE_MS) return one;
+  return Promise.any([one, second(again).then(() => 2 as const)]).catch(() => one);
+}

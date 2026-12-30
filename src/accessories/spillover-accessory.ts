@@ -1,7 +1,8 @@
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { Deadline } from '../settings';
 import { isSpillingOver, isValveTurning } from '../spillover';
-import { isEquipmentOn, pumpSpeedToUse, saysOn, SwitchAccessory } from './switch-accessory';
+import { isEquipmentOn, saysOn } from '../status';
+import { pumpSpeedToUse, SwitchAccessory } from './switch-accessory';
 
 /**
  * Water spilling from the spa into the pool. Not yet confirmed on a real pool,
@@ -60,6 +61,7 @@ export class SpilloverAccessory extends SwitchAccessory {
       this.ctx.bowId,
       speed,
       deadline,
+      this.ctx.pumpId,
     );
     // After the owner's own "off", a pump that still runs isn't ours to stop.
     if (speed === 0 && !this.byTimer) this.settle(true);

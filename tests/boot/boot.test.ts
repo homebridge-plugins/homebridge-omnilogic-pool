@@ -32,7 +32,7 @@ before(async () => {
     .filter((f: string) => !/^(dist\/|homebridge-ui\/|(package|config\.schema)\.json$|(README|CHANGELOG)\.md$|LICENSE$)/.test(f));
   assert.deepEqual(extra, [], 'the package has files that users do not need');
 
-  for (const file of ['fake-cloud.ts', 'boot/preload.ts']) {
+  for (const file of ['fake-cloud.ts', 'fake-controller.ts', 'boot/preload.ts']) {
     const js = ts.transpileModule(readFileSync(path.join(root, 'tests', file), 'utf8'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     });
@@ -140,6 +140,7 @@ for (const version of versions) {
       const wrong = {
         ...account, username: 5, password: 12345678, pollIntervalSeconds: 'often', maxPoolTemperature: 'hot', temperatureUnits: 7,
         hideEquipmentIds: 5, notFireEquipmentIds: 'none', lightShows: 'all', pumpSliderEquipmentIds: 2,
+        controllerAddress: 5,
       };
       const hb = await start(newBridge([wrong]));
       await hb.waitFor('tiles in Apple Home');
@@ -160,12 +161,45 @@ for (const version of versions) {
       await hb.waitFor('tiles in Apple Home');
       // The next check would now fall before Homebridge exits.
       await sleep(12_000);
-      assert.match(await hb.stop(), /\[boot-test\] request GetTelemetryData/);
+      const log = await hb.stop();
+      assert.match(log, /\[boot-test\] request GetTelemetryData/);
+      assert.doesNotMatch(log, /\[boot-test\] udp|controller address|home network/);
 
       const again = await start(bridge, { BOOT_NETWORK: 'offline' });
       await again.waitFor('could not load your pool');
       await again.stop();
     });
+
+    test('with a controller address, then started offline', async () => {
+      const bridge = newBridge([{ ...account, controllerAddress: '127.0.0.1', pollIntervalSeconds: 15 }]);
+      const hb = await start(bridge, { BOOT_CONTROLLER: '1' });
+      await hb.waitFor('also answers on your home network');
+      await hb.stop();
+
+      const again = await start(bridge, { BOOT_CONTROLLER: '1', BOOT_NETWORK: 'offline' });
+      await again.waitFor('controls your pool over your home network');
+      await again.waitFor('tiles in Apple Home');
+      await sleep(1000);
+      const log = await again.stop();
+      assert.doesNotMatch(log, /no longer lists/);
+    });
+
+    test('with a controller address where nothing answers', async () => {
+      const hb = await start(newBridge([{ ...account, controllerAddress: '127.0.0.1' }]));
+      await hb.waitFor('tiles in Apple Home');
+      await sleep(1000);
+      assert.match(await hb.stop(), /\[boot-test\] udp to this computer/);
+    });
+
+    for (const [code, controllerAddress] of [['EACCES', '192.168.77.255'], ['ENETUNREACH', '192.168.77.5']]) {
+      test(`with a controller address that fails with ${code}`, async () => {
+        const hb = await start(newBridge([{ ...account, controllerAddress }]), { BOOT_UDP_ERROR: code });
+        await hb.waitFor('tiles in Apple Home');
+        await hb.waitFor(`udp refused with ${code}`);
+        await sleep(1000);
+        await hb.stop();
+      });
+    }
 
     for (const step of ['sign-in', 'GetSiteList', 'GetMspConfigFile', 'GetTelemetryData']) {
       test(`stopped while waiting for the answer to ${step}`, async () => {

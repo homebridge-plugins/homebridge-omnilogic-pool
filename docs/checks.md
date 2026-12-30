@@ -25,7 +25,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `platform-plugin` | Pass | `src/index.ts` registers a platform |
 | `starts-without-settings` | Pass | Boot test, with no entry and with an empty one |
 | `starts-with-settings` | Pass | Boot test, with a simulated controller |
-| `frees-port` | Pass | The plugin opens no port. Boot test restarts on the same one |
+| `frees-port` | Pass | The plugin listens on no fixed port. With a controller address, it opens a UDP socket for each exchange and closes it. Boot test restarts on the same one |
 | `clean-shutdown` | Pass | Boot test: nothing sent or logged after the stop, even with an answer or a retry pending |
 | `survives-network-failure` | Pass | Boot test, with no network |
 | `survives-wrong-settings` | Pass here | Boot test, with nine settings of the wrong kind. Up to 1.2.0-beta.2, a number instead of a list in *Hide Equipment IDs* stopped Homebridge |

@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { isSafeValue } from './log-privacy';
 import { BackyardTopology, TelemetrySnapshot } from './omnilogic-api';
+import { readAddress } from './pool-api';
 import { OmniLogicPlatformConfig } from './types';
 import { EquipmentRef } from './xml-utils';
 
@@ -52,6 +53,8 @@ function settings(config: OmniLogicPlatformConfig): string {
     const list = config[key];
     if (Array.isArray(list) && list.length) out.push(`${key}: ${list.length}`);
   }
+  // Whether there is one, never which.
+  if (readAddress(config.controllerAddress)) out.push('controllerAddress: set');
   return out.join(', ') || 'all defaults';
 }
 

@@ -12,6 +12,7 @@
   let isEditing = false;
   let search = 0;
   let form = null;
+  let checks = 0;
 
   const config = () => blocks[0] ?? c.newSetup();
 
@@ -207,7 +208,36 @@
     renderFound();
   }
 
+  const checkedWith = () => JSON.stringify([config().username, config().controllerAddress]);
+
+  /** What Check said depends on the address and the login. */
+  function forgetCheck() {
+    checks += 1;
+    $('check').disabled = false;
+    $('check-message').textContent = '';
+  }
+
+  async function check() {
+    if ($('check').disabled) return;
+    const hadFocus = document.activeElement === $('check');
+    forgetCheck();
+    const mine = checks;
+    $('check').disabled = true;
+    $('check-message').textContent = 'Checking. This can take half a minute.';
+    const { username, controllerAddress: address } = config();
+    const reply = await currentTiles()
+      .then((tiles) => inTime(homebridge.request('/check', { username, address, tiles }), FIND_TIMEOUT_MS))
+      .catch(() => ({ ok: false, message: 'The address could not be checked here. Restart Homebridge and open this page again. Your pool still works through Hayward.' }));
+    // Something was changed meanwhile.
+    if (mine !== checks) return;
+    $('check').disabled = false;
+    // A button loses it while it is disabled.
+    if (hadFocus && [document.body, $('check')].includes(document.activeElement)) $('check').focus();
+    $('check-message').textContent = reply.ok ? 'This is your pool’s controller.' : reply.message;
+  }
+
   function render() {
+    $('address').value = config().controllerAddress ?? '';
     $('email').value = config().username ?? '';
     $('password').value = config().password ?? '';
     const steps = isNew
@@ -227,7 +257,9 @@
     const schema = await homebridge.getPluginConfigSchema();
     const apply = (values) => {
       const { username, password } = config();
+      const before = checkedWith();
       change(c.fromForm(schema.schema, values));
+      if (checkedWith() !== before) forgetCheck();
       if (config().username !== username || config().password !== password) forgetSearch();
     };
     const close = (values) => {
@@ -261,8 +293,19 @@
         const value = $(id).value;
         change({ [key]: key === 'username' ? value.trim() : value });
         forgetSearch();
+        if (key === 'username') forgetCheck();
       });
     }
+    $('address').addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      void check();
+    });
+    $('address').addEventListener('input', () => {
+      change({ controllerAddress: $('address').value.trim() });
+      forgetCheck();
+    });
+    $('check').addEventListener('click', () => void check());
     $('login').addEventListener('submit', (event) => {
       event.preventDefault();
       void find();

@@ -1,7 +1,8 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
-import { isEquipmentOn, isPriming, pumpSpeedToUse, saysOn } from './switch-accessory';
+import { isPriming, pumpSpeedToUse } from './switch-accessory';
+import { isEquipmentOn, saysOn } from '../status';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 import { Deadline } from '../settings';

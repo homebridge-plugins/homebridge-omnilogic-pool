@@ -202,3 +202,18 @@ describe('light shows on the settings page', () => {
     assert.deepEqual(logged('skipped these light shows'), []);
   });
 });
+
+describe('the controller address on the settings page', () => {
+  it('presents the address as optional everywhere, and requires only the login', () => {
+    const schema = JSON.parse(readFileSync('config.schema.json', 'utf8'));
+    assert.deepEqual(schema.schema.required, ['name', 'username', 'password']);
+    assert.match(schema.schema.properties.controllerAddress.title, /Optional/);
+    assert.equal(schema.schema.properties.controllerAddress.default, undefined);
+    const page = readFileSync('homebridge-ui/public/index.html', 'utf8');
+    assert.match(page, /<details id="home">\s*<summary>[^<]*\(optional\)/);
+    assert.doesNotMatch(/<input id="address"[^>]*>/.exec(page)![0], /required/);
+    // Save depends on the login and nothing else.
+    const script = readFileSync('homebridge-ui/public/page.js', 'utf8');
+    assert.match(script, /const ready = !form && config\(\)\.username && config\(\)\.password;/);
+  });
+});

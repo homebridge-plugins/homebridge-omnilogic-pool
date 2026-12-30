@@ -12,6 +12,12 @@ Start with the Homebridge log. In Homebridge, open the plugin's menu and choose
 | `did not answer in time`, or `HTTP 5xx` | Hayward's service is slow or down. Check whether its app works. The plugin keeps trying by itself |
 | `The controller refused the command` | The equipment is busy or unavailable. Try it in the OmniLogic app |
 | `in service or configuration mode` | Someone may be working on the equipment. When they're done, end that mode at the controller |
+| `now controls your pool over your home network` | Nothing. Hayward can't be reached, and the plugin goes back by itself |
+| `Hayward has shown something else than the controller` | Check whether Hayward's app shows your controller as online. Until that's fixed, tiles can be out of date |
+| `only turn a chlorinator off` or `only turn spillover off` | The plugin can't turn these on over your home network. Wait until Hayward can be reached, or use the controller |
+| `was still on after several "off" commands` | Turn it off at the controller. The log line has its Equipment ID |
+| `the controller address in your settings can't be used` | Your pool still works through Hayward. [Check the address](home-network.md#if-check-doesnt-work), or remove it |
+| `above the maximum of` | A heater is on and set warmer than your maximum. Someone may have set it at the controller. Turn it down there or in Apple Home |
 | `a check every ... seconds isn't possible` | Choose 15 to 600 seconds |
 
 ## The log looks fine, but nothing is in Apple Home

@@ -44,3 +44,25 @@ read it before you post it.
 | Whether the chlorinator reports on and off (`enable`) | Turn it on and off in Hayward's app |
 | How an offline controller looks (`Backyard`, `status`) | Have a log from before and after it goes offline |
 | Whether the heater says when it is burning (`heaterState`) | A log while it heats, and one after it reaches its temperature |
+
+## The home network, with the pool closed
+
+You can check most of the
+[home-network connection](home-network.md) while the pool is closed for the
+season, if the controller has power.
+
+**First turn off your off timers and all automations that control the pool.**
+Then steps 1 to 3 only read. Don't tap anything.
+
+1. Enter the controller's address in the settings and press **Check**. Does it say
+   that this is your pool's controller?
+2. Save and restart. The log should say that the controller also answers, with
+   its firmware.
+3. Block the internet for the computer running Homebridge, but keep your home
+   network on. Do the tiles still match the controller's own screen after a few
+   minutes? Restart Homebridge once. Are they still right? Then unblock it. The
+   log should say that the plugin uses Hayward again.
+
+**Don't send any command to a closed pool,** not even "on" for a moment. A pump or
+heater without water can be damaged. Commands have to wait until the pool
+is open, and someone is standing next to it.

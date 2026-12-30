@@ -561,3 +561,26 @@ describe('distinct names (#49)', () => {
     assert.ok(names().includes('Pool Pump'));
   });
 });
+
+describe('an "off" whose answer is lost', () => {
+  // Both the same as in the version before the home network was added.
+  for (const [says, relay] of [['off', 0], ['on', 1]] as const) {
+    it(`shows what Hayward reports (${says}), not the "on" from before`, async () => {
+      await discover();
+      await write('Waterfall', 'Switch', 'On', true);
+      cloud.state.relay = relay;
+      await poll();
+      const { defaults } = (platform.api as any).data;
+      const { adapter } = defaults;
+      defaults.adapter = async (config: any) => {
+        if (/<Name>Set/.test(config.data)) throw Object.assign(new Error('x'), { code: 'ECONNRESET', config });
+        return adapter(config);
+      };
+      await assert.rejects(write('Waterfall', 'Switch', 'On', false));
+      assert.equal(await read('Waterfall', 'Switch', 'On'), relay === 1);
+      assert.equal(pushed('Waterfall', 'Switch', 'On'), relay === 1);
+      await poll();
+      assert.equal(await read('Waterfall', 'Switch', 'On'), relay === 1);
+    });
+  }
+});
