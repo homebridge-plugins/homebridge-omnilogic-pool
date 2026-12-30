@@ -1,4 +1,5 @@
-import { HaywardError } from './errors';
+import { HaywardError, UNREADABLE } from './errors';
+import type { Theme } from './local/themes';
 import { ADDRESS_HINT, isAddress, readAddress } from './pool-api';
 import { accountMark } from './site';
 import { CONTROLLER, deadlineIn } from './settings';
@@ -44,11 +45,15 @@ export async function checkController(request: CheckRequest): Promise<CheckReply
     const config = request.config ?? {};
     const book = new ThemeBook({ ...config, notFireIds: new Set([config.notFireEquipmentIds ?? []].flat().map(Number)) });
     const facts = { topology: controller.topology(0), snap, known: partsOfTiles(tiles), tiles };
-    return {
-      ok: true,
-      themes: (book.read(controller.description) ?? [])
-        .map((theme) => ({ id: theme.id, name: theme.name, offOnly: book.whyNot(theme, facts) })),
+    const offOnly = (theme: Theme) => {
+      try {
+        return book.whyNot(theme, facts);
+      } catch {
+        return UNREADABLE;
+      }
     };
+    const themes = book.read(controller.description) ?? [];
+    return { ok: true, themes: themes.map((t) => ({ id: t.id, name: t.name, offOnly: offOnly(t) })) };
   } catch (err) {
     // Other errors can hold the address.
     return {

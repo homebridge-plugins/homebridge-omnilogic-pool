@@ -63,6 +63,10 @@ export class FakeController {
   /** XML of the themes, or null to leave the whole list out. */
   themes: string | null = null;
   themeStates: Record<number, number> = {};
+  /** A theme's "off" only says that the theme is off, and leaves everything on. */
+  offIsOnlyAFlag = false;
+  /** Never says whether a theme is on. */
+  hidesThemes = false;
   /** Return false to lose a packet that came in. */
   receives: (packet: Packet) => boolean = () => true;
   /** Change, repeat, reorder or drop what goes out. */
@@ -103,7 +107,7 @@ export class FakeController {
   telemetry(): string {
     const extra = (this.firmware === null ? '' : ` mspVersion="${this.firmware}"`) +
       (this.checksum === null ? '' : ` ConfigChksum="${this.checksum}"`);
-    const groups = Object.entries(this.themeStates)
+    const groups = Object.entries(this.hidesThemes ? {} : this.themeStates)
       .map(([n, state]) => `<Group systemId="${n}" groupState="${state}"/>`).join('');
     // The cloud says yes and no where the controller says 1 and 0.
     return this.cloud.telemetry()
@@ -197,6 +201,7 @@ export class FakeController {
   /** An assumption: "off" turns off everything in it. */
   private runTheme(themeId: number, on: number): void {
     this.themeStates[themeId] = on;
+    if (!on && this.offIsOnlyAFlag) return;
     const group = (this.themes ?? '').split('</Group>').find((g) => g.includes(`<System-Id>${themeId}<`)) ?? '';
     for (const [, name, parameters] of group.matchAll(/<Request><Name>(\w+)<\/Name>(.*?)<\/Request>/gs)) {
       const [equipment, level] = [/"(?:Equipment|Heater|Filter|Light)ID"[^>]*>(\d+)</, /"(?:IsOn|Enabled|Speed|Show)"[^>]*>(\d+)</]

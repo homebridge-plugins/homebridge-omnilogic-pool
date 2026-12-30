@@ -24,5 +24,9 @@ export interface Deadline {
   at: number;
   /** Drops the request to Hayward that is under way. Only used with a home network. */
   abort?: () => void;
+  /** When it was tapped: a higher number is newer. It can be sent much later. */
+  order?: number;
 }
-export const deadlineIn = (ms: number): Deadline => ({ at: Date.now() + ms });
+let taps = 0;
+export const nextTap = (): number => (taps += 1);
+export const deadlineIn = (ms: number): Deadline => ({ at: Date.now() + ms, order: nextTap() });

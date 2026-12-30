@@ -51,6 +51,17 @@ export class ThemeTiles {
 
   /** Match the tiles to the settings and to what the home network said. */
   sync(): void {
+    try {
+      this.match();
+    } finally {
+      for (const tile of this.host.platform.accessories) {
+        const handler = this.host.handlerOf(tile);
+        if (handler instanceof ThemeAccessory) handler.refresh();
+      }
+    }
+  }
+
+  private match(): void {
     const { platform } = this.host;
     const { network } = platform;
     const all = platform.accessories.filter((a) => a.context?.kind === 'theme');

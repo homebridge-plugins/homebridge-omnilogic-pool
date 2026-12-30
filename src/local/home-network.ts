@@ -1,5 +1,5 @@
 import { Logger } from 'homebridge';
-import { BreakError, HaywardError, RefusedError, SignInError } from '../errors';
+import { BreakError, HaywardError, RefusedError, SignInError, UNREADABLE } from '../errors';
 import { describeXml, maskSecrets } from '../log-privacy';
 import type { OmniLogicApi, TelemetrySnapshot } from '../omnilogic-api';
 import type { PoolApi } from '../pool-api';
@@ -15,6 +15,7 @@ import { KnownPart, mostCommonSite, partsOf, partsOfTiles } from './identity';
 import { InterruptedError, LocalError, LocalLink } from './protocol';
 import type { Theme, ThemeBook } from './themes';
 
+const STILL_STOPPING = 'Something it turns on is still being turned off. Try again in a moment.';
 const HOME_READ_MS = 10_000;
 /** An "off" also goes the other way when this much time is left. */
 const RESERVE_MS = 3_500;
@@ -454,6 +455,7 @@ export class HomeNetwork implements PoolApi {
   }
 
   private tell(): void {
+    this.forgetTurnedOn();
     try {
       this.options.onRead();
     } catch (err: any) {
@@ -571,36 +573,85 @@ export class HomeNetwork implements PoolApi {
 
   /**
    * A tile keeps its own commands in order. Spillover and its pump have two
-   * tiles, and an "off" is looked at again later, so more is needed here: an old
-   * "on" must not undo a newer "off", and the other way around.
+   * tiles, a theme shares its equipment with others, and an "off" is looked at
+   * again later, so more is needed here: an old "on" must not undo a newer
+   * "off", and the other way around. See isOlder() for which one is newer.
    */
-  private readonly starts = new Set<{ touches: number[]; deadline: Deadline }>();
-  /** Each "on" without an answer. Nobody knows whether or when it arrives. */
-  private unanswered: { touches: number[]; at: number }[] = [];
+  private readonly starts = new Set<Start>();
+  /**
+   * Each "on" that may still take effect: one without an answer, and with themes
+   * also one that was accepted, because that can happen much later.
+   */
+  private lateOns: On[] = [];
   private readonly offs = new Set<Off>();
+  /** Also finds an older "on" that gets here only now. */
+  private lastOffs: { ids: number[] | null; isTheme: boolean; order?: number; at: number }[] = [];
+  /** What was turned on from here, and when. Only kept with themes. */
+  private readonly turnedOn = new Map<number, number>();
 
-  private async turnOn(touches: number[], deadline: Deadline, send: Send, isTheme = false): Promise<void> {
-    const older = [...this.offs].filter((off) => overlap(off.touches, touches));
-    const ended = older.flatMap((off) => this.endFor(off, touches));
-    const underWay = older.filter((off) => !off.isSent && (isTheme || off.theme));
-    const start = { touches, deadline };
+  /** `claim` is for a theme: call it just before the first copy is sent. */
+  private async turnOn(
+    touches: number[],
+    deadline: Deadline,
+    send: (deadline: Deadline, claim: () => void) => Promise<void>,
+    isTheme = false,
+  ): Promise<void> {
+    const start: Start = { touches, deadline, isTheme, order: deadline.order, isGoing: !isTheme, ended: [] };
+    if (touches.length && this.lastOffs.some((off) =>
+      !isOlder(off, start) && (isTheme || off.isTheme) && (!off.ids || overlap(off.ids, touches)))) {
+      throw new RefusedError('It was turned off before this could be sent.');
+    }
+    const overlapping = () => [...this.offs].filter((off) => overlap(off.touches, touches));
+    const end = (off: Off) => start.ended.push(...this.endFor(off, touches));
+    const older = overlapping();
+    older.forEach(end);
+    const underWay = older.filter((off) => !off.isSent && (isTheme || isOfTheme(off)));
+    const known = [...this.turnedOn.keys()];
+    let isNew = (id: number) => id > 0;
+    let waitFor: Off[] = [];
+    const claim = () => {
+      // An "off" from before this one, which had to wait at its own tile.
+      const late = overlapping();
+      waitFor = late.filter((off) => !off.isSent);
+      if (waitFor.length) throw new RefusedError(STILL_STOPPING);
+      late.forEach(end);
+      const snap = this.controller.snapshot!;
+      const wereOff = touches.filter((id) => id > 0 && about(id).look(snap, []) === 'off');
+      isNew = (id) => wereOff.includes(id) || known.includes(id);
+      start.isGoing = true;
+    };
     this.starts.add(start);
     try {
       if (underWay.length) await this.letFinish(underWay, deadline);
       // The copy to Hayward can go on after the one at home has worked.
-      if (isTheme) for (const off of older) if (off.theme === undefined) stopSending(off.deadline);
-      await send(deadline);
+      if (isTheme) for (const off of older) if (!isOfTheme(off)) stopSending(off.deadline);
+      for (let isSent = false; !isSent;) {
+        try {
+          await send(deadline, claim);
+          isSent = true;
+        } catch (err) {
+          if (!waitFor.length) throw err;
+          await this.letFinish(waitFor, deadline);
+          waitFor = [];
+        }
+      }
+      if (this.options.themes) this.mayBeLate(start, isNew);
     } catch (err) {
       const never =
         err instanceof RefusedError ||
         (err instanceof LocalError ? !err.sent : err instanceof HaywardError && err.outage === 'not sent');
       // Then the "off" before it is still the last thing that counts.
-      if (never) for (const off of ended) this.resume(off);
-      else this.unanswered.push({ touches, at: Date.now() });
+      if (never) for (const off of start.ended) this.resume(off);
+      else this.mayBeLate(start, isNew);
       throw err;
     } finally {
       this.starts.delete(start);
     }
+  }
+
+  private mayBeLate({ touches, isTheme, order }: Start, isNew: (id: number) => boolean): void {
+    this.lateOns.push({ touches, isTheme, order, at: Date.now() });
+    if (this.options.themes) for (const id of touches.filter(isNew)) this.turnedOn.set(id, Date.now());
   }
 
   /** End an "off" for a newer "on". Returns what to go on with if that is never sent. */
@@ -608,10 +659,8 @@ export class HomeNetwork implements PoolApi {
     this.drop(off);
     if (!off.theme || touches.includes(off.id)) return [off];
     // The newer "on" is about a part of the theme. The rest still has to go off.
-    const parts = off.theme.map((part): Off => ({
-      ...part, isLateOn: off.lateIds.includes(part.id), lateIds: [], deadline: off.deadline, done: off.done,
-      isOver: false, isSent: true, isOn: false, tries: 0,
-    }));
+    const parts = off.theme.map((part) =>
+      ({ ...laterOff(part, off.deadline), isLateOn: off.lateIds.includes(part.id), done: off.done }));
     for (const part of parts) {
       if (overlap(part.touches, touches)) part.isOver = true;
       else this.resume(part);
@@ -635,9 +684,9 @@ export class HomeNetwork implements PoolApi {
     };
     // One for a theme only goes over the home network, so stopping it is enough.
     if (await isDoneIn(THEME_OFF_PATIENCE_MS)) return;
-    for (const off of offs) if (off.theme !== undefined) off.deadline.at = 0;
+    for (const off of offs) if (isOfTheme(off)) off.deadline.at = 0;
     if (await isDoneIn(deadline.at - Date.now() - RESERVE_MS)) return;
-    throw new RefusedError('Something it turns on is still being turned off. Try again in a moment.');
+    throw new RefusedError(STILL_STOPPING);
   }
 
   private async turnOff(
@@ -646,19 +695,34 @@ export class HomeNetwork implements PoolApi {
     deadline: Deadline,
     send: (deadline: Deadline, again: Deadline) => Promise<void>,
   ): Promise<void> {
-    const { id } = target;
+    const { id, touches } = target;
+    const { order } = deadline;
+    const isTheme = isOfTheme(target);
+    const isRecent = (one: { at: number }) => Date.now() - one.at < LATE_ON_MS;
+    const everything = target.stops === null;
+    this.lastOffs = this.lastOffs.filter(isRecent);
+    this.lastOffs.push({ ids: everything ? null : target.stops ?? touches, isTheme, order, at: Date.now() });
+    this.lateOns = this.lateOns.filter(isRecent);
+
+    const isNewer = (on: On | Start) => (isTheme || on.isTheme) && isOlder({ order }, on);
+    // One that isn't on its way yet will find this "off", and give way.
+    const newer = [...[...this.starts].filter((on) => on.isGoing), ...this.lateOns]
+      .filter((on) => isNewer(on) && overlap(on.touches, touches));
+    if (newer.length) return this.turnOffRest({ ...target, atHome }, newer, deadline);
+
     // An earlier one that is still being sent as well: this one looks for both.
     for (const off of this.offs) if (off.id === id) this.drop(off);
     // Known from the start, so that a newer "on" finds it.
     let finished = () => {};
     const off: Off = {
-      ...target, atHome, deadline, isLateOn: false, lateIds: [], isOver: false, isSent: false, isOn: false, tries: 0,
-      done: new Promise((resolve) => (finished = resolve)),
+      ...laterOff({ ...target, atHome }, deadline),
+      isOver: false, isSent: false, done: new Promise((resolve) => (finished = resolve)),
     };
     this.offs.add(off);
-    const stops = target.stops === undefined ? [id] : target.stops;
-    const isBeaten = (on: { touches: number[] }) => {
-      const ids = on.touches.filter((touched) => stops === null || stops.includes(touched));
+    const isBeaten = (on: On | Start) => {
+      if (isNewer(on)) return false;
+      const stops = target.stops ?? (on.isTheme ? touches : [id]);
+      const ids = on.touches.filter((touched) => everything || stops.includes(touched));
       off.lateIds.push(...ids);
       return ids.length > 0;
     };
@@ -672,14 +736,31 @@ export class HomeNetwork implements PoolApi {
     } finally {
       off.isSent = true;
       finished();
-      this.unanswered = this.unanswered.filter((on) => Date.now() - on.at < LATE_ON_MS);
-      off.isLateOn = this.unanswered.filter(isBeaten).length > 0 || off.isLateOn;
+      this.lateOns = this.lateOns.filter(isRecent);
+      off.isLateOn = this.lateOns.filter(isBeaten).length > 0 || off.isLateOn;
       const hasNewer = [...this.offs].some((other) => other !== off && other.id === id);
       // An accepted "off" proves nothing, so look in any case. Cut short means
       // that a newer command took over.
       if (off.isOver || hasNewer || !deadline.at || !this.wasReady) this.drop(off);
       else this.lookLater(off);
     }
+  }
+
+  /** This "off" had to wait, and something newer turned (some of) it on meanwhile. */
+  private async turnOffRest(target: AtHome, newer: (On | Start)[], deadline: Deadline): Promise<void> {
+    const parts = target.theme ?? [target];
+    const isOnAgain = (part: Target) => newer.some((on) => overlap(on.touches, part.touches));
+    for (const on of newer) {
+      if (!('ended' in on)) continue;
+      // If that one turns out never to be sent, this still counts.
+      on.ended.push(...parts.filter((p) => overlap(p.touches, on.touches)).map((p) => laterOff(p, deadline)));
+    }
+    const rest = parts.filter((part) => !isOnAgain(part));
+    if (!rest.length) throw new RefusedError('Something newer turned it on again.');
+    const results = await Promise.allSettled(rest.map((part) =>
+      this.turnOff(part, part.atHome, { at: deadline.at, order: deadline.order }, part.atHome)));
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
   }
 
   /**
@@ -713,6 +794,7 @@ export class HomeNetwork implements PoolApi {
       if (off.isOver) return;
       const state = off.look(snap, off.lateIds);
       off.isOn = state === 'on';
+      if (state !== 'on') this.checkRest(off, snap);
       // More "off" commands could cut short how a pump cools a heater down.
       const isOver = state === 'stopping' || state === 'off';
       if (isOver && !off.isLateOn) return this.drop(off);
@@ -721,12 +803,51 @@ export class HomeNetwork implements PoolApi {
       await off.atHome(unlessOver(off, deadlineIn(COMMAND_TIMEOUT_MS)));
       this.options.log.info('OmniLogic: something may still have been on after an "off", so the plugin sent it again over your home network.');
       await new Promise((resolve) => (off.timer = setTimeout(resolve, CONFIRM_MS)));
-      const after = off.look(await this.controller.check(deadlineIn(HOME_READ_MS)), off.lateIds);
+      const later = await this.controller.check(deadlineIn(HOME_READ_MS));
+      const after = off.look(later, off.lateIds);
       if (off.isOver) return;
       off.isOn = after === 'on';
+      if (after === 'off') this.checkRest(off, later);
       if (after === 'off' && !off.isLateOn) this.drop(off);
     } catch (err: any) {
       this.options.log.debug('OmniLogic: could not look whether an "off" worked.', String(err?.message));
+    }
+  }
+
+  /**
+   * A theme's "off" may only clear the theme's own flag. So turn off each thing
+   * that is still on, if it was turned on from here. Anything else was perhaps on
+   * before the theme, so that is only worth a line in the log.
+   */
+  private checkRest(off: Off, snap: TelemetrySnapshot): void {
+    if (!isOfTheme(off) || off.inTheme) return;
+    for (const id of new Set([...off.turnsOn ?? [], ...off.lateIds])) {
+      const isHandled = id < 0 || off.told.has(id) || [...this.offs].some((other) => other.id === id);
+      if (isHandled || about(id).look(snap, []) !== 'on') continue;
+      const part = off.theme?.find((p) => p.id === id);
+      if (part && (this.turnedOn.has(id) || off.lateIds.includes(id))) {
+        this.resume(laterOff(part, off.deadline));
+        continue;
+      }
+      off.told.add(id);
+      this.options.log.warn(
+        `OmniLogic: ${off.name} was turned off, but ${this.nameOf(id)} is still on. The plugin leaves it on, because it may have been on before the theme. Turn it off yourself if it should be off.`,
+      );
+    }
+  }
+
+  private nameOf(id: number): string {
+    const { parts } = this.lastPool();
+    const part = parts.find((p) => p.id === id);
+    const water = parts.find((p) => p.kind === 'water' && p.id === part?.bowId);
+    return part?.kind === 'heater' ? `${water?.name} Heater` : part?.name || `Equipment ID ${id}`;
+  }
+
+  /** Seen off for a while, so if it is on later, someone else did that. */
+  private forgetTurnedOn(): void {
+    const snap = this.controller.snapshot;
+    for (const [id, at] of this.turnedOn) {
+      if (snap && Date.now() - at > LATE_ON_MS && about(id).look(snap, []) === 'off') this.turnedOn.delete(id);
     }
   }
 
@@ -760,7 +881,13 @@ export class HomeNetwork implements PoolApi {
     const { description } = this.controller;
     if (!this.options.themes || !description) return null;
     if (this.readThemes && this.readThemes.from === description) return this.readThemes.themes;
-    const themes = this.options.themes.read(description);
+    let themes: Theme[] | null = null;
+    try {
+      themes = this.options.themes.read(description);
+    } catch (err: any) {
+      // Its tiles then show No Response, and can still turn it off.
+      this.options.log.error('OmniLogic: could not read the themes:', err.message);
+    }
     this.readThemes = { from: description, themes };
     return themes;
   }
@@ -770,12 +897,17 @@ export class HomeNetwork implements PoolApi {
     const { snapshot } = this.controller;
     if (!snapshot || !this.options.themes) return 'The controller has not reported its status yet.';
     const tiles = this.options.tiles().filter((t) => t.mspSystemId === this.site);
-    return this.options.themes.whyNot(theme, {
+    const facts = {
       topology: this.controller.topology(this.site ?? 0),
       snap: snapshot,
       known: [...(this.fromCloud ?? []), ...partsOfTiles(tiles)],
       tiles,
-    });
+    };
+    try {
+      return this.options.themes.whyNot(theme, facts);
+    } catch {
+      return UNREADABLE;
+    }
   }
 
   /**
@@ -786,11 +918,17 @@ export class HomeNetwork implements PoolApi {
   equipmentIn(themeId: number, onlyOn = false): number[] | null {
     const steps = this.lastThemes?.find((t) => t.id === themeId)?.steps;
     if (!steps) return null;
-    const { heaters } = this.lastPool();
-    const ids = steps.filter((s) => s.turnsOn || !onlyOn).flatMap(({ equipmentId: id }) => {
-      const behind = heaters.filter((h) => h.systemId === id || h.burnerIds?.includes(id));
-      return behind.length ? behind.map((h) => h.systemId) : [id];
-    });
+    const { parts, heaters } = this.lastPool();
+    const ids: number[] = [];
+    for (const { equipmentId: id, poolId, turnsOn } of steps) {
+      const behind = heaters.filter((h) => h.systemId === id || h.burnerIds?.includes(id)).map((h) => h.systemId);
+      const isPart = !behind.length || parts.some((p) => p.id === id);
+      const meant = [...new Set(isPart ? [...behind, id] : behind)];
+      // Said to be at another pool or spa, so it was misread.
+      const isMisplaced = parts.some((p) => meant.includes(p.id) && p.kind !== 'water' && poolId !== undefined && p.bowId !== poolId);
+      if (isMisplaced) return null;
+      if (turnsOn || !onlyOn) ids.push(...meant);
+    }
     return [...new Set(ids)];
   }
 
@@ -805,21 +943,23 @@ export class HomeNetwork implements PoolApi {
     const { parts } = inside ? this.lastPool() : { parts: [] };
     const alone = (inside ?? []).map((id) => {
       const found = parts.filter((p) => p.id === id && p.kind !== 'water' && p.bowId > 0);
-      return found.length === 1 ? { ...about(id), atHome: this.offAtHome(found[0]) } : null;
+      return found.length === 1 ? { ...about(id), inTheme: true, atHome: this.offAtHome(found[0]) } : null;
     });
     // Anything unknown in it can also be something that is being turned on now.
     const isKnown = inside?.every((id) => parts.some((p) => p.id === id && p.kind !== 'water'));
     // Without all of its parts, only the theme as a whole can be turned off.
-    const theme = inside && !alone.includes(null) ? (alone as NonNullable<Off['theme']>) : null;
+    const theme = inside && !alone.includes(null) ? (alone as AtHome[]) : null;
     return {
       id: -themeId,
       name: `the theme "${name}"`,
       touches: [-themeId, ...(theme ? inside! : [])],
       stops: isKnown ? [-themeId, ...inside!] : null,
       theme,
+      turnsOn: this.equipmentIn(themeId, true) ?? [],
       look: (snap, lateIds) => {
         const state = String(snap.byId.get(themeId)?.['@_groupState'] ?? '');
-        const isLate = lateIds.some((id) => id > 0 && about(id).look(snap, []) === 'on');
+        // Otherwise checkRest() turns those off one by one.
+        const isLate = !theme && lateIds.some((id) => id > 0 && about(id).look(snap, []) === 'on');
         return isLate ? 'on' : toState(/^[01]$/.test(state) ? state === '1' : undefined);
       },
     };
@@ -846,7 +986,7 @@ export class HomeNetwork implements PoolApi {
     // What it does decides what it has to wait for.
     if (!this.lastThemes) await this.controller.check(deadline);
     const turnsOn = this.equipmentIn(id, true) ?? [];
-    await this.turnOn([-id, ...turnsOn], deadline, (d) => this.sendTheme(id, true, d, () => {
+    await this.turnOn([-id, ...turnsOn], deadline, (d, claim) => this.sendTheme(id, true, d, () => {
       const theme = this.themes?.find((t) => t.id === id);
       if (!d.at) throw new RefusedError('It was turned off before this could be sent.');
       if (!theme) throw new RefusedError('The controller does not list this theme now.');
@@ -859,6 +999,7 @@ export class HomeNetwork implements PoolApi {
       if (String(this.equipmentIn(id, true)) !== String(turnsOn)) {
         throw new RefusedError('This theme was just changed at the controller. Try again.');
       }
+      claim();
       starting(turnsOn);
     }), true);
   }
@@ -908,12 +1049,42 @@ interface Target {
   /** What an "off" for this has to win over: itself, or all of a theme. Null for anything. */
   stops?: number[] | null;
   /** Each part of a theme alone, or null if that isn't possible. Undefined for equipment. */
-  theme?: (Target & { atHome: Send })[] | null;
+  theme?: AtHome[] | null;
+  /** One part of a theme, turned off instead of the whole. */
+  inTheme?: boolean;
+  /** What the theme turns on, as far as the plugin can tell. */
+  turnsOn?: number[];
   /** For the log, if it isn't equipment. */
   name?: string;
   /** `lateIds` can have been turned on after the "off". */
   look(snap: TelemetrySnapshot, lateIds: number[]): State;
 }
+
+type AtHome = Target & { atHome: Send };
+
+/** An "on" that may still take effect. */
+interface On {
+  touches: number[];
+  isTheme: boolean;
+  order?: number;
+  at: number;
+}
+
+/** An "on" that is being sent. */
+interface Start extends Omit<On, 'at'> {
+  deadline: Deadline;
+  /** False while a theme is still being checked. */
+  isGoing: boolean;
+  /** What to go on turning off if this is never sent. */
+  ended: Off[];
+}
+
+/**
+ * Whether this "off" was tapped before this "on". If nobody knows, "off" wins.
+ * Two pieces of equipment aren't compared: there, what arrives last counts.
+ */
+const isOlder = (off: { order?: number }, on: { order?: number }) => (on.order ?? 0) > (off.order ?? Infinity);
+const isOfTheme = (target: Target) => target.theme !== undefined || !!target.inTheme;
 
 const overlap = (a: number[], b: number[]) => a.some((id) => b.includes(id));
 
@@ -942,8 +1113,7 @@ const aboutSpillover = (bow: number, pumpId = -1): Target => ({
 });
 
 /** An "off", from before it is sent until it is sure or a newer "on" ends it. */
-interface Off extends Target {
-  atHome: Send;
+interface Off extends AtHome {
   /** For its first copy. */
   deadline: Deadline;
   /** Settled once that is done, whatever came of it. */
@@ -957,7 +1127,15 @@ interface Off extends Target {
   isOn: boolean;
   tries: number;
   timer?: NodeJS.Timeout;
+  /** What the log already said is still on. */
+  told: Set<number>;
 }
+
+/** One that has nothing to send now, only to look later. See resume(). */
+const laterOff = (target: AtHome, deadline: Deadline): Off => ({
+  ...target, deadline, done: Promise.resolve(), isLateOn: false, lateIds: [], isOver: true,
+  isSent: true, isOn: false, tries: 0, told: new Set(),
+});
 
 function stopSending(deadline: Deadline): void {
   deadline.at = 0;
@@ -968,6 +1146,7 @@ const unlessOver = (off: Off, deadline: Deadline): Deadline => ({
   get at() {
     return off.isOver ? 0 : deadline.at;
   },
+  order: deadline.order,
 });
 
 /**

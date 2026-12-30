@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { RefusedError } from '../src/errors';
 import { CONTROLLER } from '../src/settings';
 import { BIG_POOL } from './big-pool';
 import { FakeController, step, themeXml } from './fake-controller';
@@ -507,6 +508,9 @@ describe('a theme and the equipment in it (#65)', () => {
     `<Heater><System-Id>${id}</System-Id></Heater>`,
     `<Heater><System-Id>${id}</System-Id><Operation><Heater-Equipment><System-Id>33</System-Id><Name>Gas</Name></Heater-Equipment></Operation></Heater>`,
   ), xml);
+  /** How fast the pump must run for the pool heater. */
+  const needs = (xml: string, speed: number) => xml.replace('<Heater><System-Id>3</System-Id>',
+    `$&<Min-Speed-For-Operation>${speed}</Min-Speed-For-Operation>`);
   const limit = (xml: string, max: number) => xml.replace('<Heater><System-Id>3</System-Id>',
     `$&<Min-Settable-Water-Temp>60</Min-Settable-Water-Temp><Max-Settable-Water-Temp>${max}</Max-Settable-Water-Temp>`);
   const start = async (steps: string, { msp = BIG_POOL, isDown = false, config = {}, more = '' } = {}) => {
@@ -661,7 +665,7 @@ describe('a theme and the equipment in it (#65)', () => {
   });
 
   it('turning on one item leaves the rest of a failed theme "off" going', async () => {
-    await start(flip(5) + flip(2, 50) + fire(33), { msp: burner(BIG_POOL, 3), isDown: true });
+    await start(flip(5) + flip(2, 50) + fire(33), { msp: needs(burner(BIG_POOL, 3), 40), isDown: true });
     assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
     assert.deepEqual([cloud.state.relay, cloud.state.filterSpeed, cloud.state.heater], [1, 50, 'yes']);
     await pass(MIN);
@@ -780,5 +784,503 @@ describe('a theme and the equipment in it (#65)', () => {
     pool.down = true;
     await launch();
     assert.ok(!names().includes('Party'));
+  });
+});
+
+describe('which tap was last (#65)', () => {
+  const flip = (EquipmentID: number, IsOn = 1) => step('SetUIEquipmentCmd', { EquipmentID, IsOn });
+  const fire = step('SetHeaterEnable', { HeaterID: 3, Enabled: 1 });
+  const DINNER = themeXml(41, 'Dinner', flip(7));
+  const start = async (steps: string, { isDown = true, config = {} } = {}) => {
+    cloud.msp = BIG_POOL;
+    pool.themes = themeXml(40, 'Party', steps) + DINNER;
+    pool.themeStates = { 40: 0, 41: 0 };
+    use({ ...HOME, themes: [{ id: 40, name: 'Party' }, { id: 41, name: 'Dinner' }], ...config });
+    await launch();
+    await pass(2000);
+    if (!isDown) return;
+    cloudDown();
+    await pass(3 * MIN);
+    assert.equal(route(), 'home');
+  };
+  const tapNow = (n: string, s: string, c: string, v: any) => write(n, s, c, v).then(() => 'done', () => 'failed');
+  const party = (on: boolean) => tapNow('Party', 'Switch', 'On', on);
+  const heater = (on: boolean) => tapNow('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', on ? 1 : 0);
+  const waterfall = (on: boolean) => tapNow('Waterfall', 'Switch', 'On', on);
+  const isTheme = (c: { name: string }) => c.name === 'RunGroupCmd';
+  /** Loses commands of this type, so that one takes long, until told otherwise. */
+  const slow = (type: number) => {
+    pool.receives = (p) => p.type !== type;
+    return () => (pool.receives = () => true);
+  };
+
+  for (const first of [true, false]) {
+    it(`an "on" waiting behind a slow "${first ? 'on' : 'off'}" at a theme's tile loses to a newer heater "off"`, async () => {
+      cloud.state.heater = 'yes';
+      await start(fire);
+      const goOn = slow(317);
+      const one = party(first);
+      await pass(300, 100);
+      const two = party(true);
+      await pass(300, 100);
+      const off = heater(false);
+      await pass(1500, 100);
+      goOn();
+      await pass(10_000, 250);
+      await finish(one);
+      assert.equal(await finish(two), 'failed');
+      assert.equal(await finish(off), 'done');
+      await pass(3 * MIN);
+      assert.equal(cloud.state.heater, 'no');
+      assert.ok(!pool.sent.slice(pool.sent.findIndex((c) => c.name === 'SetHeaterEnable')).some((c) => isTheme(c) && c.params.Data === 1));
+    });
+  }
+
+  for (const isDown of [true, false]) {
+    it(`a heater "on" that first lowers its temperature loses to a newer theme "off", ${isDown ? 'at home' : 'over Hayward'}`, async () => {
+      await start(fire, { isDown, config: { maxPoolTemperature: 85 } });
+      if (!isDown) cloud.delay = (name) => (name === 'SetUIHeaterCmd' ? 3000 : 0);
+      const goOn = isDown ? slow(11) : () => undefined;
+      const on = heater(true);
+      await pass(1000, 100);
+      const off = party(false);
+      await pass(1000, 100);
+      goOn();
+      await pass(10_000, 250);
+      assert.equal(await finish(on), 'failed');
+      assert.equal(await finish(off), 'done');
+      cloud.delay = () => 0;
+      await pass(3 * MIN);
+      assert.equal(cloud.state.heater, 'no');
+      const enabled = [...cloud.sent.map((c) => [c.name, c.params.Enabled]), ...pool.sent.map((c) => [c.name, String(!!c.params.Enabled)])];
+      assert.deepEqual(enabled.filter(([n, v]) => n === 'SetHeaterEnable' && /true/i.test(String(v))), []);
+    });
+  }
+
+  it('a theme "off" that had to wait spares what was turned on after it, and turns off the rest', async () => {
+    await start(flip(5) + step('SetStandAloneLightShow', { LightID: 4, Show: 3 }));
+    cloud.state.lightState = 6;
+    const goOn = slow(317);
+    const on = party(true);
+    await pass(400, 100);
+    const off = party(false);
+    await pass(400, 100);
+    assert.equal(await tapSoon(waterfall(true)), 'done');
+    goOn();
+    await pass(9000, 250);
+    await finish(on);
+    assert.equal(await finish(off), 'done');
+    await pass(4 * MIN);
+    assert.deepEqual([cloud.state.relay, cloud.state.lightState], [1, 0]);
+    assert.ok(!pool.sent.some((c) => isTheme(c) && c.params.Data === 0));
+  });
+  /** Without waiting long enough for anything else to give up. */
+  const tapSoon = async (work: Promise<string>) => {
+    await pass(600, 100);
+    return finish(work);
+  };
+
+  for (const isSent of [true, false]) {
+    it(`the same while that newer "on" is still being sent${isSent ? '' : ', and "off" counts if it never is'}`, async () => {
+      await start(flip(5) + step('SetStandAloneLightShow', { LightID: 4, Show: 3 }));
+      Object.assign(cloud.state, { relay: 1, lightState: 6 });
+      const { controller } = platform.network as any;
+      const real = controller.setEquipmentState.bind(controller);
+      controller.setEquipmentState = async (bow: number, id: number, value: number, d: any) => {
+        if (id !== 5 || !value) return real(bow, id, value, d);
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+        if (!isSent) throw new RefusedError('not sent');
+        return real(bow, id, value, d);
+      };
+      const goOn = slow(317);
+      const on = party(true);
+      await pass(400, 100);
+      const off = party(false);
+      await pass(400, 100);
+      const newer = waterfall(true);
+      await pass(2500, 100);
+      goOn();
+      await pass(9000, 250);
+      await finish(on);
+      assert.equal(await finish(off), 'done');
+      assert.equal(await finish(newer), isSent ? 'done' : 'failed');
+      await pass(4 * MIN);
+      assert.deepEqual([cloud.state.relay, cloud.state.lightState], [isSent ? 1 : 0, 0]);
+    });
+  }
+
+  it('a heater "off" that had to wait does not undo a newer theme "on"', async () => {
+    await start(fire, { isDown: false });
+    cloud.delay = (name) => (name === 'SetHeaterEnable' ? 5000 : 0);
+    const on = heater(true);
+    await pass(300, 100);
+    const off = heater(false);
+    await pass(300, 100);
+    const newer = party(true);
+    await pass(9000, 100);
+    await finish(on);
+    assert.equal(await finish(newer), 'done');
+    assert.equal(await finish(off), 'failed');
+    assert.equal(logged('Something newer turned it on').length, 1);
+    cloud.delay = () => 0;
+    await pass(4 * MIN);
+    assert.equal(cloud.state.heater, 'yes');
+    assert.ok(![...cloud.sent, ...pool.sent].some((c) => c.name === 'SetHeaterEnable' && /^(0|false)$/i.test(String(c.params.Enabled))));
+  });
+
+  it('a theme lets an older "off" go first that arrives while it is still being checked', async () => {
+    await start(fire);
+    const goOn = slow(147);
+    const on = heater(true);
+    await pass(300, 100);
+    const off = heater(false);
+    await pass(300, 100);
+    const newer = party(true);
+    await pass(3000, 100);
+    goOn();
+    await pass(9000, 250);
+    await finish(on);
+    assert.equal(await finish(off), 'done');
+    assert.equal(await finish(newer), 'done');
+    await pass(4 * MIN);
+    assert.equal(cloud.state.heater, 'yes');
+    assert.deepEqual(pool.sent.map((c) => [c.name, c.params.Enabled ?? c.params.Data]).slice(-2), [['SetHeaterEnable', 0], ['RunGroupCmd', 1]]);
+  });
+
+  it('an "off" while the plugin still asks what a theme does is not lost', async () => {
+    await start(fire);
+    cloud.state.heater = 'yes';
+    const { network } = platform as any;
+    const real = network.controller;
+    const { config } = real;
+    real.config = null;
+    let goOn = () => {};
+    const check = real.check.bind(real);
+    real.check = async () => {
+      real.check = check;
+      await new Promise<void>((resolve) => (goOn = resolve));
+      return real.snapshot;
+    };
+    const on = party(true);
+    await idle(20);
+    // It isn't known yet what is in the theme, so this can't find it either.
+    real.config = config;
+    const off = heater(false);
+    await pass(2000, 250);
+    assert.equal(await finish(off), 'done');
+    goOn();
+    await pass(9000, 250);
+    assert.equal(await finish(on), 'failed');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.heater, 'no');
+    assert.ok(!pool.sent.some(isTheme));
+  });
+
+  it('counts a speed slider and a light from the tap, not from when they settle', async () => {
+    await start(flip(2, 60), { config: { pumpSliderEquipmentIds: [2] } });
+    const on = tapNow('Filter Pump', 'Fan', 'RotationSpeed', 60);
+    await pass(200, 100);
+    const off = party(false);
+    await pass(9000, 100);
+    assert.equal(await finish(on), 'failed');
+    assert.equal(await finish(off), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.filterSpeed, 0);
+    // Moved again after the "off", so it is meant to run.
+    void tapNow('Filter Pump', 'Fan', 'RotationSpeed', 60);
+    await pass(200, 100);
+    const again = party(false);
+    await pass(200, 100);
+    const last = tapNow('Filter Pump', 'Fan', 'RotationSpeed', 70);
+    await pass(9000, 100);
+    await finish(again);
+    assert.equal(await finish(last), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.filterSpeed, 70);
+  });
+
+  it('a light changed again after a theme "off" stays on', async () => {
+    await start(step('SetStandAloneLightShow', { LightID: 4, Show: 3 }));
+    const goOn = slow(164);
+    const first = tapNow('Pool Light', 'Lightbulb', 'On', true);
+    await pass(500, 100);
+    const second = tapNow('Pool Light', 'Lightbulb', 'On', true);
+    await pass(200, 100);
+    const off = party(false);
+    await pass(200, 100);
+    const third = tapNow('Pool Light', 'Lightbulb', 'On', true);
+    await pass(500, 100);
+    goOn();
+    await pass(9000, 250);
+    await Promise.all([finish(first), finish(second), finish(off)]);
+    assert.equal(await finish(third), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.lightState, 6);
+  });
+
+  for (const ms of [2500, 9000]) {
+    it(`an "on" that Hayward accepted and that works only ${ms / 1000} s after a theme "off" does not last`, async () => {
+      await start(flip(5), { isDown: false });
+      const { data } = (platform.network!.cloud as any);
+      const real = data.defaults.adapter;
+      const answer = cloud.answer.bind(cloud);
+      let late = false;
+      data.defaults.adapter = async (config: any) => {
+        const reply = await answer(config);
+        // Accepted, but nothing has happened yet.
+        if (/SetUIEquipmentCmd/.test(config.data) && />(1|True)</.test(config.data)) cloud.state.relay = late ? 1 : 0;
+        return reply;
+      };
+      assert.equal(await tapSoon(waterfall(true)), 'done');
+      cloud.state.relay = 0;
+      const off = party(false);
+      await pass(ms, 250);
+      late = true;
+      cloud.state.relay = 1;
+      await finish(off);
+      await pass(3 * MIN);
+      data.defaults.adapter = real;
+      assert.equal(cloud.state.relay, 0);
+    });
+  }
+
+  it('a theme that turns something on half a minute later loses to an "off" from before that', async () => {
+    await start(flip(5));
+    pool.ignores = true;
+    assert.equal(await tapSoon(party(true)), 'done');
+    pool.ignores = false;
+    pool.themeStates[40] = 1;
+    await pass(4000, 500);
+    const off = waterfall(false);
+    await pass(26_000, 500);
+    cloud.state.relay = 1;
+    await finish(off);
+    await pass(3 * MIN);
+    assert.equal(cloud.state.relay, 0);
+  });
+
+  for (const [what, steps] of [
+    ['unknown equipment', flip(90)],
+    ['equipment said to be in another pool', step('SetUIEquipmentCmd', { PoolID: 20, EquipmentID: 7, IsOn: 1 })],
+  ]) it(`a theme "off" with ${what} in it stops every "on" on its way`, async () => {
+    await start(steps);
+    const goOn = slow(164);
+    const on = waterfall(true);
+    await pass(500, 100);
+    const off = party(false);
+    await pass(400, 100);
+    goOn();
+    await pass(10_000, 250);
+    assert.equal(await finish(on), 'failed');
+    assert.equal(await finish(off), 'done');
+    assert.deepEqual(pool.sent.map((c) => c.name), ['RunGroupCmd']);
+  });
+
+  it('turns off what a theme turned on when its own "off" only changes the flag', async () => {
+    await start(flip(5) + flip(7) + fire);
+    pool.offIsOnlyAFlag = true;
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(5 * MIN);
+    assert.deepEqual([cloud.state.relay, cloud.state.heater], [1, 'yes']);
+    assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+    await pass(2 * MIN);
+    assert.deepEqual([cloud.state.relay, cloud.state.heater], [0, 'no']);
+    assert.equal(logged('is still on').length, 0);
+  });
+
+  it('only warns about what was on before the theme, and leaves what was turned on after it', async () => {
+    await start(flip(5) + fire);
+    pool.offIsOnlyAFlag = true;
+    // Turned on at the controller.
+    cloud.state.heater = 'yes';
+    await pass(MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(5 * MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+    assert.equal(await tapSoon(waterfall(true)), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.relay, 1);
+
+    forgetSession();
+    cloud.state.relay = 0;
+    await pass(3 * MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(5 * MIN);
+    cloud.state.heater = 'yes';
+    clearLogs();
+    pool.sent.length = 0;
+    assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.relay, 0);
+    assert.equal(logged('but Pool Heater is still on. The plugin leaves it on').length <= 1, true);
+  });
+
+  it('does not blame an old "on" from Apple Home once it was turned off at the controller', async () => {
+    await start(flip(5));
+    pool.offIsOnlyAFlag = true;
+    assert.equal(await tap('Waterfall', 'Switch', 'On', true), 'done');
+    cloud.state.relay = 0;
+    await pass(3 * MIN);
+    cloud.state.relay = 1;
+    await pass(MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(5 * MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+    await pass(3 * MIN);
+    assert.equal(cloud.state.relay, 1);
+    assert.equal(logged('Waterfall is still on. The plugin leaves it on').length, 1);
+  });
+
+  it('leaves on, with one warning, a heater that was on before the theme', async () => {
+    await start(flip(5) + fire);
+    pool.offIsOnlyAFlag = true;
+    cloud.state.heater = 'yes';
+    await pass(MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(5 * MIN);
+    assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+    await pass(3 * MIN);
+    assert.deepEqual([cloud.state.relay, cloud.state.heater], [0, 'yes']);
+    assert.equal(logged('the theme "Party" was turned off, but Pool Heater is still on. The plugin leaves it on').length, 1);
+  });
+
+  describe('and what a theme may turn on', () => {
+    const speed = (Speed: number) => step('SetUIFilterSpeedCmd', { FilterID: 2, Speed });
+    const heaterMin = (n: number) => (xml: string) => xml.replace('<Heater><System-Id>3</System-Id>', `$&<Min-Speed-For-Operation>${n}</Min-Speed-For-Operation>`);
+    const same = (x: string) => x;
+    const noLimits = (x: string) => x.replace(/<M\w\w-Pump-Speed>\d+<\/M\w\w-Pump-Speed>/g, '');
+    const noType = (x: string) => x.replace('<Filter-Type>FMT_VARIABLE_SPEED_PUMP</Filter-Type>', '');
+    const JETS = (IsOn: number) => step('SetUIEquipmentCmd', { EquipmentID: 22, IsOn });
+    const inJets = (x: string) => x.replace('<Type>PMP_SINGLE_SPEED</Type>', '<Type>PMP_SINGLE_SPEED</Type><Function>PMP_JETS</Function>');
+    const cases: [string, string, RegExp | null, { msp?: (x: string) => string; heater?: string }?][] = [
+      ['5% on a pump that runs at 18 to 100%', speed(5), /to 5%, outside its limits of 18 to 100%/],
+      ['250%', speed(250), /to 250%, outside/],
+      ['60%', speed(60), null],
+      ['stopping it', speed(0), null],
+      ['5% by the other command', flip(2, 5), /to 5%, outside/],
+      ['"on" without a speed', flip(2, 1), /without a clear speed/],
+      ['a speed on a pump without known limits', speed(60), /doesn't say how fast that may run/, { msp: noLimits }],
+      ['a speed on a pump of an unknown kind', speed(60), /doesn't say how fast that may run/, { msp: noType }],
+      ['20% while the heater is on', speed(20), /to 20%, and the heater needs at least 50%/, { msp: heaterMin(50), heater: 'yes' }],
+      ['20% while the heater is off', speed(20), null, { msp: heaterMin(50) }],
+      ['20% before it turns on the heater', speed(20) + fire, /needs at least 50%/, { msp: heaterMin(50) }],
+      ['55% with the heater', fire + speed(55), null, { msp: heaterMin(50) }],
+      ['60% with a heater whose need is unknown', speed(60) + fire, /doesn't say how fast it must run for the heater/],
+      ['full speed with such a heater', speed(100) + fire, null],
+      ['a pump with one speed', JETS(1), null, { msp: inJets }],
+      ['the same at half speed', JETS(50), /has only one speed/, { msp: inJets }],
+      ['a relay that is only called an accessory', flip(5), /doesn't say what that is for/, { msp: (x) => x.replace('RLY_WATERFALL', 'RLY_ACCESSORY') }],
+      ['equipment said to be in the spa', step('SetUIEquipmentCmd', { PoolID: 20, EquipmentID: 5, IsOn: 1 }), /can't read everything/],
+      ['a burner with the ID of a relay', step('SetHeaterEnable', { HeaterID: 5, Enabled: 1 }), /doesn't know \(Equipment ID 5\)/, {
+        msp: (x) => x.replace('<Heater><System-Id>3</System-Id></Heater>', '<Heater><System-Id>3</System-Id><Operation><Heater-Equipment><System-Id>5</System-Id></Heater-Equipment></Operation></Heater>'),
+      }],
+    ];
+    for (const [what, steps, why, { msp = same, heater: state = 'no' } = {}] of cases) {
+      it(`${why ? 'refuses' : 'allows'} ${what}`, async () => {
+        cloud.state.heater = state;
+        cloud.msp = msp(BIG_POOL);
+        pool.themes = themeXml(40, 'Party', steps);
+        pool.themeStates = { 40: 0 };
+        use({ ...HOME, themes: [{ id: 40, name: 'Party' }] });
+        await launch();
+        await pass(2000);
+        if (why) assert.match(logged('off but not on').join(), why);
+        assert.equal((await tap('Party', 'Switch', 'On', true)) === 'done', !why);
+        assert.equal(pool.sent.length, why ? 0 : 1);
+        assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+      });
+    }
+
+    it('uses the saved limits of a pump when a reply leaves them out', async () => {
+      await start(speed(60), { isDown: false });
+      const real = pool.config.bind(pool);
+      pool.config = () => noLimits(noType(real()));
+      pool.checksum = 222;
+      assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+      pool.themes = themeXml(40, 'Party', speed(5));
+      await pass(MIN);
+      assert.notEqual(await tap('Party', 'Switch', 'On', true), 'done');
+    });
+  });
+
+  it('never says more than the controller did', async () => {
+    await start(flip(5));
+    const shown = () => {
+      const { S, C } = { S: platform.Service.Switch, C: platform.Characteristic.On };
+      const c = platform.accessories.find((a) => a.context.equipmentId === 40 && a.context.kind === 'theme')!.getService(S)!.getCharacteristic(C) as any;
+      return c.statusCode === 0 ? c.value : 'No Response';
+    };
+    assert.equal(shown(), false);
+    pool.hidesThemes = true;
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    assert.equal(await read('Party', 'Switch', 'On'), true);
+    await pass(MIN);
+    // Also without asking, which would hide a tile that was never told.
+    assert.equal(shown(), 'No Response');
+    await assert.rejects(read('Party', 'Switch', 'On'));
+    pool.hidesThemes = false;
+    await pass(MIN);
+    assert.equal(shown(), true);
+    // Another theme in its place, and then none.
+    for (const themes of [themeXml(40, 'Other', flip(7)), DINNER]) {
+      pool.themes = themes;
+      pool.checksum! += 1;
+      await pass(2 * MIN);
+      assert.equal(shown(), 'No Response');
+      await assert.rejects(read('Party', 'Switch', 'On'));
+    }
+  });
+
+  it('says nothing for a theme whose state was never reported', async () => {
+    pool.hidesThemes = true;
+    await start(flip(5));
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+    await pass(3 * MIN);
+    await assert.rejects(read('Party', 'Switch', 'On'));
+  });
+
+  it('makes one tile for a theme that is in the settings twice', async () => {
+    await start(flip(5), { isDown: false, config: { themes: [{ id: 40, name: 'Party' }, { id: 40 }, { id: '40', name: 'Other' }] } });
+    assert.equal(names().filter((n) => n === 'Party').length, 1);
+    assert.equal(new Set(uuids()).size, uuids().length);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
+  });
+
+  it('a mistake in the theme code costs no other tile, and "off" still works', async () => {
+    await start(flip(5), { isDown: false });
+    const { ThemeBook } = await import('../src/local/themes');
+    const oops = () => {
+      throw new Error('oops');
+    };
+    const { read: realRead, whyNot } = ThemeBook.prototype;
+    try {
+      ThemeBook.prototype.whyNot = oops;
+      assert.notEqual(await tap('Party', 'Switch', 'On', true), 'done');
+      assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+      ThemeBook.prototype.read = oops;
+      restart({ ...HOME, themes: [{ id: 40, name: 'Party' }] });
+      await launch();
+      await pass(2000);
+      const before = pool.sent.length;
+      assert.equal(await tap('Party', 'Switch', 'On', false), 'done');
+      assert.equal(pool.sent.length, before + 1);
+      assert.notEqual(await tap('Party', 'Switch', 'On', true), 'done');
+      assert.equal(pool.sent.length, before + 1);
+      await pass(MIN);
+      await assert.rejects(read('Party', 'Switch', 'On'));
+      assert.equal(await tap('Waterfall', 'Switch', 'On', true), 'done');
+      assert.equal(await read('Waterfall', 'Switch', 'On'), true);
+      assert.ok(logged('could not read the themes').length > 0);
+    } finally {
+      Object.assign(ThemeBook.prototype, { read: realRead, whyNot });
+    }
+    cloud.state.relay = 1;
+    const tiles = (platform as any).themeTiles;
+    tiles.match = oops;
+    clearLogs();
+    await pass(MIN);
+    assert.ok(logged('could not update the themes').length > 0);
+    assert.equal(await read('Waterfall', 'Switch', 'On'), true);
+    assert.equal(route(), 'cloud');
   });
 });

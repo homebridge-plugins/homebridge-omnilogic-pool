@@ -37,8 +37,9 @@
     return node;
   }
 
-  function tick(label, checked, onChange, list = 'found') {
+  function tick(label, checked, onChange, list = 'found', describedBy = '') {
     const box = el('input', { type: 'checkbox', checked });
+    if (describedBy) box.setAttribute('aria-describedby', describedBy);
     box.addEventListener('change', () => {
       onChange(box.checked);
       const at = boxes(list).indexOf(box);
@@ -225,18 +226,32 @@
   }
 
   function themeRow(theme) {
-    const row = el('li', {}, tick(theme.name, theme.on, (want) => change(c.setTheme(config(), theme, want)), 'themes'));
+    const notes = [];
+    const note = (className, textContent) =>
+      notes.push(el('div', { id: `theme-${theme.id}-${notes.length}`, className, textContent }));
     if (theme.was) {
-      row.append(el('div', { className: 'notice', textContent: `This was “${theme.was}” when you chose it. Tick it if you want this theme instead. Until then, Apple Home can’t turn it on.` }));
+      note('notice', `This was “${theme.was}” when you chose it. Tick it if you want this theme instead. Until then, Apple Home can’t turn it on.`);
     }
-    if (theme.offOnly) {
-      row.append(el('div', { className: 'hint more', textContent: `Apple Home can turn it off, not on. ${theme.offOnly}` }));
-    }
-    if (theme.isLeaving) {
-      row.append(el('div', { className: 'notice', textContent: 'Will be removed from Apple Home.' }));
+    if (theme.offOnly) note('hint more', `Apple Home can turn it off, not on. ${theme.offOnly}`);
+    if (theme.isLeaving) note('notice', 'Will be removed from Apple Home.');
+    const choose = (want) => change(c.setTheme(config(), theme, want));
+    const row = el('li', {}, tick(theme.name, theme.on, choose, 'themes', notes.map((n) => n.id).join(' ')), ...notes);
+    if (theme.was) {
+      // It isn't ticked, so there is nothing to untick.
+      const remove = el('button', { type: 'button', className: 'more', textContent: `Remove “${theme.was}”` });
+      remove.addEventListener('click', () => {
+        choose(false);
+        const at = [...$('themes').querySelectorAll('li')].indexOf(row);
+        renderThemes();
+        ($('themes').querySelectorAll('li')[at]?.querySelector('input') ?? $('check')).focus();
+      });
+      row.append(remove);
     }
     return row;
   }
+
+  const themesFound = (n) =>
+    (n ? `It lists ${n} theme${n === 1 ? '' : 's'}, shown below.` : 'It lists no themes.');
 
   const checkedWith = () =>
     JSON.stringify([config().username, config().controllerAddress, c.themeRules(config())]);
@@ -269,7 +284,7 @@
     // A button loses it while it is disabled.
     if (hadFocus && [document.body, $('check')].includes(document.activeElement)) $('check').focus();
     $('check-message').textContent = reply.ok
-      ? `This is your pool’s controller.${reply.themes.length ? '' : ' It lists no themes.'}`
+      ? `This is your pool’s controller. ${themesFound(reply.themes.length)}`
       : reply.message;
     if (reply.ok) themes = reply.themes;
     renderThemes();

@@ -36,10 +36,21 @@ export class ThemeAccessory extends BaseAccessory {
     this.service
       .getCharacteristic(C.On)
       .onGet(() => {
-        if (!this.listed || this.isReplaced || this.isUnclear || this.failedAt !== null) throw this.noResponse();
+        if (!this.isKnown) throw this.noResponse();
         return this.readValue(this.on);
       })
       .onSet(this.handleOnSet.bind(this));
+  }
+
+  /** Only what the controller says counts, or for a short while the last tap. */
+  private get isKnown(): boolean {
+    if (!this.listed || this.isReplaced || this.isUnclear || this.failedAt !== null) return false;
+    return this.on.isHeld || (this.on.known && !this.on.wasSet);
+  }
+
+  /** Something other than its state has changed. */
+  refresh(): void {
+    this.publish();
   }
 
   receive(): void {
@@ -62,8 +73,8 @@ export class ThemeAccessory extends BaseAccessory {
 
   protected publish(): void {
     const { On } = this.platform.Characteristic;
-    if (this.isUnclear || this.failedAt !== null) this.service.updateCharacteristic(On, this.noResponse());
-    else if (this.on.known || this.on.isHeld) this.service.updateCharacteristic(On, this.on.value);
+    if (this.isKnown) this.service.updateCharacteristic(On, this.on.value);
+    else this.service.updateCharacteristic(On, this.noResponse());
   }
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {

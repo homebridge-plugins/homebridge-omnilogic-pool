@@ -18,6 +18,7 @@ Start with the Homebridge log. In Homebridge, open the plugin's menu and choose
 | `was still on after several "off" commands` | Turn it off at the controller. The log line has its Equipment ID, or the theme's name |
 | `can turn the theme "..." off but not on` | The log line says why. [More about this](home-network.md#themes) |
 | `was "..." when you chose it` | Another theme has its place at the controller, or you renamed it. Press **Check** in the settings and tick it again |
+| `was turned off, but ... is still on` | It may have been on before the theme, so the plugin leaves it on. Turn it off if it should be off |
 | `themes need the controller address` | Add the address again, or untick the themes |
 | `the controller address in your settings can't be used` | Your pool still works through Hayward. [Check the address](home-network.md#if-check-doesnt-work), or remove it |
 | `above the maximum of` | A heater is on and set warmer than your maximum. Someone may have set it at the controller. Turn it down there or in Apple Home |

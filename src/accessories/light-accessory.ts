@@ -3,7 +3,7 @@ import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
-import { Deadline } from '../settings';
+import { Deadline, nextTap } from '../settings';
 import { Color, LightShow, closestColor, colorOf, showsForLight } from '../light-shows';
 
 /** lightState values that mean dark: off, powering off, cooldown. */
@@ -298,6 +298,7 @@ export class LightAccessory extends BaseAccessory {
    */
   private request(change: LightChange): Promise<void> {
     Object.assign(this.waiting, change);
+    this.tappedAt = nextTap();
     if (this.nextSend) return this.nextSend;
     const send = this.runSet(async (deadline) => {
       await new Promise((resolve) => setImmediate(resolve));
@@ -309,6 +310,7 @@ export class LightAccessory extends BaseAccessory {
       const next = this.waiting;
       this.waiting = {};
       this.nextSend = null;
+      deadline.order = this.tappedAt;
       await this.send(next, deadline);
     });
     this.nextSend = send;
@@ -321,6 +323,8 @@ export class LightAccessory extends BaseAccessory {
     send.then(forget, forget);
     return send;
   }
+
+  private tappedAt = 0;
 
   private async send(change: LightChange, deadline: Deadline): Promise<void> {
     const { mspSystemId, bowId, equipmentId } = this.ctx;

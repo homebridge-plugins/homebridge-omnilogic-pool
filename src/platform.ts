@@ -1176,7 +1176,8 @@ function tidy(config: OmniLogicPlatformConfig): OmniLogicPlatformConfig {
     pumpSliderEquipmentIds: ids(config?.pumpSliderEquipmentIds),
     themes: asList<any>(config?.themes)
       .map((t) => ({ id: Number(t?.id), name: typeof t?.name === 'string' && t.name.trim() ? t.name.trim() : undefined }))
-      .filter((t) => Number.isInteger(t.id) && t.id > 0),
+      // One tile for each ID.
+      .filter((t, i, all) => Number.isInteger(t.id) && t.id > 0 && all.findIndex((o) => o.id === t.id) === i),
     lightShows: asList(config?.lightShows).filter((name) => typeof name === 'string'),
   };
 }

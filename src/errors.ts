@@ -81,3 +81,6 @@ export function explainHttpStatus(status: number): string {
   if (status >= 500) return `Hayward's service has a problem (HTTP ${status}).`;
   return `Hayward refused the request (HTTP ${status}).`;
 }
+
+/** About a theme. */
+export const UNREADABLE = 'The plugin can\'t read everything this theme does, so it can\'t rule out a fire feature.';

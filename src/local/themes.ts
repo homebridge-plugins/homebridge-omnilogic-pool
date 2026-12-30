@@ -1,5 +1,7 @@
 import type { TelemetrySnapshot } from '../omnilogic-api';
+import { UNREADABLE } from '../errors';
 import { F_MAX, F_MIN, fireReason } from '../safety';
+import { saysOn } from '../status';
 import { AccessoryContext, OmniLogicPlatformConfig } from '../types';
 import { BackyardTopology, EquipmentRef } from '../xml-utils';
 import { KnownPart, partsOf } from './identity';
@@ -22,6 +24,10 @@ export interface ThemeStep {
   /** What this command is for. Anything else means that it was misread. */
   kinds: KnownPart['kind'][];
   turnsOn: boolean;
+  /** Where the command says that it is. */
+  poolId?: number;
+  /** What a pump is set to. For one with a single speed, 1 and 100 mean on. */
+  speed?: number;
   /** The °F a heater is set to. */
   setF?: number;
 }
@@ -97,12 +103,13 @@ function readStep(request: any): ThemeStep | null {
   const equipmentId = one(id);
   const to = one(level);
   if (!equipmentId || to === null) return null;
+  const poolId = values.get('poolid');
   if (command === 'setuiheatercmd') {
     // Below this it can't be °F, so the unit isn't what we think.
-    return to < F_MIN ? null : { equipmentId, kinds, turnsOn: false, setF: to };
+    return to < F_MIN ? null : { equipmentId, kinds, poolId, turnsOn: false, setF: to };
   }
   // A light show starts the light, whatever its number.
-  return { equipmentId, kinds, turnsOn: command.startsWith('setstandalone') || to !== 0 };
+  return { equipmentId, kinds, poolId, speed: to, turnsOn: command.startsWith('setstandalone') || to !== 0 };
 }
 
 function readValue(raw: unknown): number | null {
@@ -123,6 +130,17 @@ interface ThemePart {
   maxF: number;
   /** What it is set to now, if known. */
   setF?: number;
+  bowId: number;
+  pump?: PumpFacts;
+}
+
+interface PumpFacts {
+  /** Undefined when nobody says. */
+  variableSpeed?: boolean;
+  min?: number;
+  max?: number;
+  /** The heaters in the same water, and how fast each needs it. */
+  heaters: { id: number; isOn: boolean; minPumpSpeed?: number }[];
 }
 
 /**
@@ -132,16 +150,22 @@ interface ThemePart {
  */
 function whyNot(theme: Theme, part: (id: number) => ThemePart | string | undefined): string | null {
   if (!theme.steps) {
-    return 'The plugin can\'t read everything this theme does, so it can\'t rule out a fire feature.';
+    return UNREADABLE;
   }
   const setTo = new Map<number, number>();
-  for (const { equipmentId, kinds, turnsOn, setF } of theme.steps) {
+  const heats = theme.steps.filter((s) => s.turnsOn).map((s) => part(s.equipmentId))
+    .flatMap((p) => (typeof p === 'object' && p.kind === 'heater' ? p.id : []));
+  for (const { equipmentId, kinds, turnsOn, setF, poolId, speed } of theme.steps) {
     const p = part(equipmentId);
     if (!p) return `It uses equipment this plugin doesn't know (Equipment ID ${equipmentId}).`;
     if (typeof p === 'string') return p;
     // Even a step that turns it off: the plugin may have misread it.
     if (p.fire) return `It includes "${p.name}", ${p.fire}`;
     if (!kinds.includes(p.kind)) return `It does something with "${p.name}" that this plugin doesn't know.`;
+    // Said to be at another pool or spa, so it was misread.
+    if (poolId !== undefined && poolId !== p.bowId) return UNREADABLE;
+    const why = p.pump && turnsOn && whyNotSpeed(p.name, p.pump, speed!, heats);
+    if (why) return why;
     if (p.kind !== 'heater') continue;
     if (setF !== undefined) setTo.set(p.id, setF);
     else if (!turnsOn) continue;
@@ -151,6 +175,28 @@ function whyNot(theme: Theme, part: (id: number) => ThemePart | string | undefin
       return `It uses "${p.name}", and the controller has not said how warm that would get.`;
     }
     if (goesTo > p.maxF) return `It would heat "${p.name}" to ${goesTo}°F, above the maximum of ${p.maxF}°F.`;
+  }
+  return null;
+}
+
+function whyNotSpeed(name: string, pump: PumpFacts, speed: number, heats: number[]): string | null {
+  const { min, max } = pump;
+  if (pump.variableSpeed === false) {
+    return speed === 1 || speed === 100 ? null : `It sets "${name}" to ${speed}%, and that pump has only one speed.`;
+  }
+  if (pump.variableSpeed === undefined || min === undefined || max === undefined) {
+    return `It starts "${name}", and the controller doesn't say how fast that may run.`;
+  }
+  if (speed === 1) return `It turns on "${name}" without a clear speed.`;
+  if (speed < min || speed > max) return `It sets "${name}" to ${speed}%, outside its limits of ${min} to ${max}%.`;
+  for (const heater of pump.heaters) {
+    if (!heater.isOn && !heats.includes(heater.id)) continue;
+    if (heater.minPumpSpeed === undefined && speed < max) {
+      return `It sets "${name}" to ${speed}%, and the controller doesn't say how fast it must run for the heater.`;
+    }
+    if (speed < (heater.minPumpSpeed ?? 0)) {
+      return `It sets "${name}" to ${speed}%, and the heater needs at least ${heater.minPumpSpeed}%.`;
+    }
   }
   return null;
 }
@@ -191,7 +237,7 @@ export const heatersBehind = (topology: BackyardTopology, id: number): Equipment
 /** What both sources list, except a fire pit and what a gas valve could be. */
 const HARMLESS = new RegExp(`^(RLY|PMP)_(${[
   'PUMP', 'WATER_FEATURE', 'WATERFALL', 'WATER_SLIDE', 'LAMINARS', 'FOUNTAIN', 'JETS', 'BLOWER',
-  'SPILLOVER', 'LIGHT', 'BACKYARD_LIGHT', 'POOL_LIGHT', 'ACCESSORY',
+  'SPILLOVER', 'LIGHT', 'BACKYARD_LIGHT', 'POOL_LIGHT',
   'CLEANER(_(PRESSURE|SUCTION|ROBOTIC|IN_FLOOR))?',
 ].join('|')})$`);
 
@@ -208,7 +254,10 @@ function partOf(id: number, facts: PoolFacts, rules: ThemeRules): ThemePart | st
     return `It uses a burner that heats more than one pool or spa (Equipment ID ${id}), so the plugin can't tell which one would get warm.`;
   }
   const [heater] = heaters;
-  const found = partsOf(topology).filter((p) => p.id === (heater?.systemId ?? id) && p.kind !== 'water');
+  const all = partsOf(topology);
+  // The burner, or something else with the same ID?
+  if (heater && heater.systemId !== id && all.some((p) => p.id === id)) return undefined;
+  const found = all.filter((p) => p.id === (heater?.systemId ?? id) && p.kind !== 'water');
   // Two things with one ID: which one would it be?
   if (found.length !== 1) return undefined;
   const [part] = found;
@@ -219,8 +268,30 @@ function partOf(id: number, facts: PoolFacts, rules: ThemeRules): ThemePart | st
     kind: part.kind,
     name: heater ? `${bowOf(topology, part)?.name} Heater` : part.name || `Equipment ID ${part.id}`,
     fire: flame(reports, wasFire, rules.notFireIds),
+    bowId: part.bowId,
+    pump: pumpFacts(part, facts),
     maxF: heater ? maxFor(part, heater, facts, rules) : F_MAX,
     setF: Number(snap.byId.get(part.id)?.['@_Current-Set-Point']) || undefined,
+  };
+}
+
+function pumpFacts(part: KnownPart, { topology, snap, tiles }: PoolFacts): PumpFacts | undefined {
+  if (part.kind !== 'filter' && part.kind !== 'pump') return undefined;
+  const bow = bowOf(topology, part);
+  const pump = [...bow?.filters ?? [], ...bow?.pumps ?? []].find((p) => p.systemId === part.id);
+  // The saved values are for a reply that leaves some out.
+  const saved = (id: number) => tiles.find((t) => t.equipmentId === id && t.reported && t.kind !== 'theme')?.reported;
+  const old = saved(part.id);
+  return {
+    variableSpeed: pump?.variableSpeed ?? old?.variableSpeed,
+    min: pump?.min ?? old?.min,
+    max: pump?.max ?? old?.max,
+    heaters: (bow?.heaters ?? []).map((h) => ({
+      id: h.systemId,
+      // If nobody says, it may be on.
+      isOn: saysOn(snap.byId.get(h.systemId)) !== false,
+      minPumpSpeed: h.minPumpSpeed ?? saved(h.systemId)?.minPumpSpeed,
+    })),
   };
 }
 

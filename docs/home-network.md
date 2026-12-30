@@ -98,7 +98,8 @@ works.
 - **Off** should turn off everything in the theme, also what was already on before.
   It doesn't bring back how things were.
 - The switch shows what the controller reports. After a command that failed, it
-  shows No Response until the controller says what is true.
+  shows No Response until the controller says what is true. It does the same if the
+  controller never reports the theme's state.
 - After a theme starts, the controller can ignore other commands for about 20
   seconds. An "off" in that time can be late: the plugin looks again and repeats
   it.
@@ -106,8 +107,19 @@ works.
   that a theme turns on. A theme can't have a timer of its own.
 
 **"Off" wins.** If you turn off a heater while a theme with that heater is
-starting, the heater goes off. If you turn off a theme and then turn on one thing in it, that
-stays on and the plugin goes on turning off the rest.
+starting, the heater goes off. If you turn off a theme and then turn on one thing
+in it, that stays on and the plugin goes on turning off the rest. With a theme the
+plugin can't read, it doesn't know what is in it, so that one thing can go off too.
+
+An "on" can take effect late. So for about two minutes after you turn something
+off, the plugin looks whether it came on after all, and turns it off again. **If
+someone turns it on at the controller or in Hayward's app in that time, the plugin
+can turn that off too.** This only applies once you have ticked a theme, and only to
+what Apple Home turned on shortly before.
+
+If something in a theme is still on after you turned the theme off, the plugin
+turns that off by itself if Apple Home had turned it on. If it may have been on
+before, the plugin leaves it on and says so in the log.
 
 Some themes can be turned off but not on:
 
@@ -117,7 +129,11 @@ Some themes can be turned off but not on:
   now
 - one that uses equipment the plugin doesn't know
 - one with a relay or pump whose use the controller doesn't say. If it isn't a
-  fire feature, add its Equipment ID to **Not a Fire Feature**
+  fire feature, add its Equipment ID to **Not a Fire Feature**. "Accessory" counts
+  as not saying
+- one that sets a pump to a speed outside its limits, or too slow for a heater that
+  is on or that the theme turns on. Also one that turns on a pump with adjustable
+  speed without a clear speed, or a pump whose limits the controller doesn't say
 - one that heats above your maximum or the heater's own, at any step, or uses a
   heater whose temperature isn't known
 - one that names a burner shared by the pool and the spa, because the plugin can't
@@ -129,7 +145,7 @@ theme again right before it starts it.
 
 **If you change a theme's name at the controller,** or another theme takes its
 place, its tile shows No Response and can only turn it off. Open the settings,
-press **Check** and tick the theme again.
+press **Check** and tick the theme again, or remove it there.
 
 If you turn on a theme in Hayward's app or at the controller, none of these
 checks apply.

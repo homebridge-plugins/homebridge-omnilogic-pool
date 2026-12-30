@@ -56,7 +56,7 @@ Your equipment is found and added for you.
 | Pool light (ColorLogic, and Pentair or Zodiac if your controller runs it) | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
 | Waterfall or other relay | Switch | On and off |
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
-| Theme, if you choose | Switch | Start it, or turn off everything in it. It can start pumps and heaters. [Needs your controller's address, and not yet tried on a real controller](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) |
+| Theme, if you choose | Switch | Starts it. Turning it off should turn off everything in it. It can start pumps and heaters. [Needs your controller's address, and not yet tried on a real controller](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
 | Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
