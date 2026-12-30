@@ -1,5 +1,5 @@
 import { Logger } from 'homebridge';
-import { HaywardError, RefusedError, SignInError } from '../errors';
+import { BreakError, HaywardError, RefusedError, SignInError } from '../errors';
 import { describeXml, maskSecrets } from '../log-privacy';
 import type { OmniLogicApi, TelemetrySnapshot } from '../omnilogic-api';
 import type { PoolApi } from '../pool-api';
@@ -249,10 +249,10 @@ export class HomeNetwork implements PoolApi {
     } catch (err: any) {
       this.isReady = false;
       const why = err instanceof HaywardError ? err.message : 'Something went wrong in the plugin.';
-      throw new HaywardError(
+      throw new BreakError(
         `Hayward is down and asked for a longer break, and the controller can't be used on your home network. ${why}`,
         BREAK_RETRY_MS,
-        'not sent',
+        this.stayAwayUntil,
       );
     }
   }

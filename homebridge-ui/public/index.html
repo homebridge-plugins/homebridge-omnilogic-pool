@@ -36,6 +36,18 @@
     <ol id="steps"></ol>
   </section>
 
+  <details id="help">
+    <summary>If something doesn’t work</summary>
+    <p>This report helps with a bug report. It leaves out your login, address, names and IDs. Nothing is sent: you copy it and post it yourself.</p>
+    <button id="report" class="btn btn-secondary" type="button">Show support report</button>
+    <div id="report-message" role="status"></div>
+    <div id="report-box" hidden>
+      <textarea id="report-text" class="form-control" rows="10" readonly spellcheck="false" aria-label="Support report"></textarea>
+      <button id="copy" class="btn btn-primary" type="button">Copy</button>
+      <a href="https://github.com/kzaky/OmniLogic/issues/new/choose" target="_blank" rel="noopener noreferrer">Report a problem on GitHub</a>
+    </div>
+  </details>
+
   <button id="all" class="btn btn-link px-0" type="button">All settings</button>
   <p class="hint">Unofficial. Not made or endorsed by Hayward.</p>
 </main>

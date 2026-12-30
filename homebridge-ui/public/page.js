@@ -236,6 +236,36 @@
     $('check-message').textContent = reply.ok ? 'This is your pool’s controller.' : reply.message;
   }
 
+  async function showReport() {
+    const reply = await inTime(homebridge.request('/report'), TILES_TIMEOUT_MS)
+      .catch(() => ({ ok: false, isOut: true }));
+    $('report-box').hidden = !reply.ok;
+    $('report-text').value = reply.ok ? reply.report : '';
+    $('report-message').textContent = reply.ok
+      ? `Made ${new Date(reply.at).toLocaleString()}.`
+      : reply.isOut
+        ? 'The report could not be loaded here. Restart Homebridge and open this page again.'
+        : 'There is no report yet. The plugin makes one when it starts, so save your settings, restart Homebridge and look again.';
+  }
+
+  /** Browsers only offer the clipboard on https pages, which Homebridge often isn't. */
+  async function copyReport() {
+    const text = $('report-text');
+    let done;
+    try {
+      await navigator.clipboard.writeText(text.value);
+      done = true;
+    } catch {
+      text.focus();
+      text.select();
+      done = document.execCommand('copy');
+      if (done) $('copy').focus();
+    }
+    $('report-message').textContent = done
+      ? 'Copied.'
+      : 'Your browser did not allow copying. The report is selected, so copy it yourself.';
+  }
+
   function render() {
     $('address').value = config().controllerAddress ?? '';
     $('email').value = config().username ?? '';
@@ -310,6 +340,8 @@
       event.preventDefault();
       void find();
     });
+    $('report').addEventListener('click', () => void showReport());
+    $('copy').addEventListener('click', () => void copyReport());
     $('all').addEventListener('click', () => void openFull());
     render();
   }

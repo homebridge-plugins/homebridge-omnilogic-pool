@@ -710,11 +710,17 @@ describe('public text', () => {
   });
 
   it('is found by what owners search for', () => {
-    // The rule of the Homebridge UI (5.31): a word that is one of the keywords,
-    // or part of the name or description.
+    // The rule of the Homebridge UI (5.31.0, matchesPlugin in plugins.service.js):
+    // every word has to begin a word of the name, the keywords or the description.
     const { name, description, keywords } = JSON.parse(readFileSync('package.json', 'utf8'));
-    for (const search of ['omnilogic', 'hayward', 'pool', 'spa']) {
-      assert.ok(keywords.includes(search) || `${name} ${description}`.toLowerCase().includes(search), search);
+    const words = [name, ...keywords, description].join(' ').toLowerCase().split(/\W+/);
+    for (const search of [
+      'omnilogic', 'hayward', 'pool', 'spa', 'swimming pool', 'hot tub', 'pool pump', 'pool heater',
+      'pool lights', 'colorlogic', 'chlorinator',
+    ]) {
+      for (const term of search.split(' ')) {
+        assert.ok(words.some((w: string) => w.startsWith(term)), search);
+      }
     }
   });
 

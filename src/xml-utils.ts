@@ -1,4 +1,5 @@
 import { XMLParser } from 'fast-xml-parser';
+import { UnreadableError } from './errors';
 
 /**
  * Pure helpers for talking to the OmniLogic SOAP service. Kept free of
@@ -66,7 +67,12 @@ export function buildRequestXml(
 }
 
 export function parseXml(xml: string): any {
-  return parser.parse(xml);
+  try {
+    return parser.parse(xml);
+  } catch {
+    // The parser's own message quotes the reply, with names and addresses.
+    throw new UnreadableError('Hayward sent an answer that could not be read.');
+  }
 }
 
 export function extractParameters(xml: string): any[] {
@@ -283,7 +289,7 @@ const typeOf = (node: any, key: string): { type?: string } => {
 function readBowId(bow: any): number {
   const id = Number(bow?.['System-Id'] ?? bow?.SystemId ?? bow?.systemId);
   if (!(id > 0)) {
-    throw new Error('Hayward sent an incomplete description of your pool.');
+    throw new UnreadableError('Hayward sent an incomplete description of your pool.');
   }
   return id;
 }
