@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the spa spill into the pool, tick it under **Change what appears**. It is off
   unless you choose it. Nobody has tried it on a real pool yet, and it can work
   the wrong way round if your valve is plumbed in reverse. (#59)
+- **Guides** for Siri and for light colors.
 
 ### Changed
 
