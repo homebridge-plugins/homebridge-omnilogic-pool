@@ -22,6 +22,8 @@ const TOO_LATE_MS = 500;
 const OUTAGES = 2;
 /** Failures closer together than this are one and the same. */
 const OUTAGE_GAP_MS = 4_000;
+/** Asked to stay away this long, there won't be a second failure to count soon. */
+const LONG_WAIT_MS = 60_000;
 const MAX_CHECK_GAP_MS = 10 * 60_000;
 /** Both can be a moment behind, so this long before saying that they differ. */
 const DIFFERENT_MS = 3 * 60_000;
@@ -75,6 +77,8 @@ export class HomeNetwork implements PoolApi {
   private probing = false;
   private probeFailures = 0;
   private probeNotBefore = 0;
+  /** Hayward asked not to be asked before this. */
+  private stayAwayUntil = 0;
   private homeFailures = 0;
 
   private isReady = false;
@@ -255,6 +259,10 @@ export class HomeNetwork implements PoolApi {
       this.lastOutage = Date.now();
       this.checkSoon(true);
     }
+    if ((err.retryInMs ?? 0) >= LONG_WAIT_MS) {
+      this.outages = Math.max(this.outages, OUTAGES);
+      this.stayAwayUntil = Date.now() + err.retryInMs!;
+    }
     return this.outages >= OUTAGES && this.isReady;
   }
 
@@ -290,7 +298,7 @@ export class HomeNetwork implements PoolApi {
     this.homeFailures = 0;
     this.answers = 0;
     this.probeFailures = 0;
-    this.probeNotBefore = Date.now() + PROBE_GAP_MS;
+    this.probeNotBefore = Math.max(Date.now() + PROBE_GAP_MS, this.stayAwayUntil);
     // It just came back and failed again, so be slower to believe it.
     this.neededAnswers =
       Date.now() - this.returnedAt < RELAPSE_MS ? Math.min(this.neededAnswers * 2, 8) : 2;

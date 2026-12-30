@@ -183,6 +183,25 @@ describe('Spillover (#59)', () => {
     assert.equal(offs(), 1);
   });
 
+  it('keeps its timer when an "on" may arrive after the "off" that passed it', async () => {
+    pump(50, 1, 11);
+    use(TIMER);
+    await launch();
+    cloud.delay = (n) => (n === 'SetUISpilloverCmd' && speeds().length === 0 ? 7000 : 0);
+    const on = set(true).catch(() => undefined);
+    mock.timers.tick(2500);
+    await idle(12);
+    const off = set(false).catch(() => undefined);
+    for (let i = 0; i < 12; i++) {
+      mock.timers.tick(1000);
+      await idle(12);
+    }
+    await Promise.all([on, off]);
+    assert.equal(offs(), 1);
+    await pass(40);
+    assert.ok(offs() > 1);
+  });
+
   it('ends its timer when the pump stops, though nothing is said about the valve', async () => {
     pump(0);
     use(TIMER);

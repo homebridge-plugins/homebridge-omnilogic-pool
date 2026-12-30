@@ -287,6 +287,24 @@ describe('when Hayward can\'t be reached (#64)', () => {
     assert.equal(route(), 'home');
   });
 
+  it('switches at once when Hayward asks for a long wait, and keeps to it', async () => {
+    use(HOME);
+    await launch();
+    await pass(30_000);
+    const asked = () => cloud.reads.filter((r) => r === 'GetTelemetryData').length;
+    cloud.retryAfter = '1800';
+    cloud.faults = [{ status: 503, data: '' }];
+    await pass(MIN);
+    assert.equal(route(), 'home');
+    cloud.retryAfter = null;
+    const before = asked();
+    await pass(20 * MIN);
+    assert.equal(asked(), before);
+    assert.equal(route(), 'home');
+    await pass(15 * MIN);
+    assert.equal(route(), 'cloud');
+  });
+
   it('stays with Hayward after a rejected password, a refusal, or a busy signal', async () => {
     for (const setup of [
       () => { cloud.loginStatus = 401; },

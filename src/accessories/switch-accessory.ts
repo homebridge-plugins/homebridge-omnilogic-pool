@@ -90,7 +90,12 @@ export class SwitchAccessory extends BaseAccessory {
       this.send(command, deadline),
       !on,
     );
-    if (!on) this.offTimer.offAccepted(starts);
+    if (!on) this.offAccepted(starts);
+  }
+
+  /** `starts` is -1 if an "on" was still on its way when "off" was sent. */
+  protected offAccepted(starts: number): void {
+    this.offTimer.offAccepted(starts);
   }
 
   protected send(command: number, deadline: Deadline): Promise<void> {

@@ -63,8 +63,12 @@ export class SpilloverAccessory extends SwitchAccessory {
       deadline,
       this.ctx.pumpId,
     );
+  }
+
+  protected offAccepted(starts: number): void {
+    super.offAccepted(starts);
     // After the owner's own "off", a pump that still runs isn't ours to stop.
-    if (speed === 0 && !this.byTimer) this.settle(true);
+    if (!this.byTimer && starts !== -1) this.settle(true);
   }
 
   private settle(settled: boolean): void {
