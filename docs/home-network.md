@@ -33,7 +33,8 @@ its port (UDP 10444) on your router.
 
 ## What happens in an outage
 
-- The plugin switches after two failed checks, usually within two minutes. A
+- The plugin switches after two failed checks, usually within two minutes, or
+  after one if Hayward is down and asks for a longer break. A
   rejected password or a refused command never makes it switch.
 - It goes back by itself once Hayward answers twice and shows the same as the
   controller. The log has one line for each switch.
