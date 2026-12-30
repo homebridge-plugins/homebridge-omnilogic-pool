@@ -41,8 +41,8 @@ check that Hayward's app shows your controller as online. (#67)
   could be a name or an address. (#30)
 - When Hayward asks the plugin to wait, a tap in Apple Home no longer cuts that
   short. (#41)
-- A chlorinator that sends an empty state shows No Response, not off or its last
-  state. (#53)
+- A chlorinator that stops sending its state shows No Response, not off or its
+  last state. (#53)
 - Dragging a pump's slider sends fewer commands. (#54)
 - Three error messages now use plain words, and a refusal from Hayward is no
   longer explained as an account without a controller. (#34)

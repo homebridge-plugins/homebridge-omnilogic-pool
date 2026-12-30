@@ -822,6 +822,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           lightV2: ctx.lightV2 ?? old.lightV2,
           lastTempC: old.lastTempC,
           offAt: old.offAt ?? ctx.offAt,
+          spillSettled: old.spillSettled,
           announcedF: old.announcedF,
           alertOpen: old.alertOpen,
           alertForService: old.alertForService,

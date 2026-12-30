@@ -74,6 +74,8 @@ export interface AccessoryContext {
   burnerIds?: number[];
   /** When to turn it off, as a timestamp. */
   offAt?: number;
+  /** Spillover was seen on, or turned off, since Apple Home last turned it on. */
+  spillSettled?: boolean;
   /** The setpoint (°F) that Spa Ready already announced. */
   announcedF?: number;
   /** Whether Pool Needs Attention is open, so a restart doesn't repeat it. */
