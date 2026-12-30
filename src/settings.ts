@@ -15,3 +15,9 @@ export const MAX_POLL_SECONDS = 600;
 export const READ_TIMEOUT_MS = 20_000;
 /** HomeKit gives up after 9 seconds, including any time spent waiting. */
 export const COMMAND_TIMEOUT_MS = 8_000;
+
+/** When to give up. Set `at` to 0 to stop anything not sent yet. */
+export interface Deadline {
+  at: number;
+}
+export const deadlineIn = (ms: number): Deadline => ({ at: Date.now() + ms });

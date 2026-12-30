@@ -23,6 +23,11 @@ export class OptimisticValue<T> {
     return this.pending ? this.pending.value : this.reported;
   }
 
+  /** Set by the owner, and not reported otherwise since. */
+  get wasSet(): boolean {
+    return this.pending !== null;
+  }
+
   /** True just after the owner changed it. */
   get isHeld(): boolean {
     return this.pending !== null && Date.now() < this.pending.until;

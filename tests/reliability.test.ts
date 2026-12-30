@@ -53,7 +53,7 @@ describe('tiles before discovery finishes (#39)', () => {
     await write('Filter Pump', 'Switch', 'On', false);
     assert.deepEqual(cloud.sent.map((c) => c.params.Enabled ?? c.params.IsOn), ['False', '0']);
     await assert.rejects(write('Filter Pump', 'Switch', 'On', true));
-    assert.equal(logged('has not reported its speed yet').length, 1);
+    assert.equal(logged('has not heard from the controller yet').length, 1);
     assert.equal(cloud.sent.length, 2);
   });
 

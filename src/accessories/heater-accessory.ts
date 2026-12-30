@@ -171,7 +171,7 @@ export class HeaterAccessory extends BaseAccessory {
         want,
         deadline,
       );
-    });
+    }, !want);
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {
@@ -192,6 +192,10 @@ export class HeaterAccessory extends BaseAccessory {
   }
 
   /** HomeKit rejects a value outside the range it was given. */
+  get isOn(): boolean {
+    return this.enabled.value;
+  }
+
   private inRange(tempC: number): number {
     return clamp(tempC, {
       min: this.fToC(this.limitsF.min),

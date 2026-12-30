@@ -21,7 +21,7 @@ import {
   TelemetrySnapshot,
   BackyardTopology,
 } from './omnilogic-api';
-import { AccessoryContext, OmniLogicPlatformConfig } from './types';
+import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
 import { showsForLight } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
@@ -58,6 +58,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   /** Marks which account a tile came from, without storing the email. */
   private readonly account: string;
   private refreshing: Promise<void> | null = null;
+  private retryTimer: NodeJS.Timeout | null = null;
   private pollFailures = 0;
   private pollNotBefore = 0;
   private otherSite: { id: number; count: number; since: number } | null = null;
@@ -104,11 +105,14 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.shuttingDown = true;
       if (this.pollTimer) clearInterval(this.pollTimer);
       if (this.refreshTimer) clearTimeout(this.refreshTimer);
+      if (this.retryTimer) clearTimeout(this.retryTimer);
     });
   }
 
   configureAccessory(restored: PlatformAccessory): void {
     const accessory = restored as PlatformAccessory<AccessoryContext>;
+    // Limits and settings may have changed since; discovery checks them again.
+    if (accessory.context) accessory.context.checked = false;
     this.accessories.push(accessory);
     try {
       // Connect it now. Without this, a tap while Hayward is down would look
@@ -125,10 +129,22 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     return timestamp !== undefined && Date.now() - timestamp <= maxAge;
   }
 
+  /** Includes a heater that was turned on a moment ago. */
+  isHeaterOn(equipmentId: number): boolean {
+    for (const a of this.accessories) {
+      const handler = this.handlers.get(a.UUID);
+      if (a.context.equipmentId === equipmentId && handler instanceof HeaterAccessory) {
+        return handler.isOn;
+      }
+    }
+    const enable = this.latestTelemetry?.byId.get(equipmentId)?.['@_enable'];
+    return /^(yes|true|1)$/i.test(String(enable));
+  }
+
   /** Whether the controller says it is in service or configuration mode. */
   isBeingServiced(): boolean {
     const snap = this.latestTelemetry;
-    if (!snap || !this.isCurrent(snap.timestamp)) return false;
+    if (!snap) return false;
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
   }
 
@@ -221,7 +237,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
               ? ''
               : ` Trying again in ${Math.round(delay / 1000)} seconds.`),
         );
-        setTimeout(run, delay);
+        this.retryTimer = setTimeout(run, delay);
       }
     };
     run();
@@ -349,7 +365,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       `OmniLogic: "${e.name}" (Equipment ID ${e.systemId}) looks like a fire feature by its ${reason ?? 'earlier type'}, so ` +
         (shown
           ? 'Apple Home can turn it off but not on.'
-          : 'it is not in Apple Home. To add an off-only tile, turn on Show Fire Features.') +
+          : 'it is not in Apple Home. To add an off-only tile, turn on Fire Features, Off Only.') +
         (reason === 'name'
           ? ' If it is not a fire feature, add its ID to Not a Fire Feature.'
           : ''),
@@ -366,6 +382,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const sensors = cfg.waterTemperatureSensors ?? 'all';
 
     for (const bow of topology.bows) {
+      this.fillGaps(topology.mspSystemId, bow);
       const add = (
         kind: AccessoryContext['kind'],
         e: EquipmentRef,
@@ -383,6 +400,13 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           equipmentName: e.name,
           checked: true,
           account: this.account,
+          reported: {
+            min: e.min,
+            max: e.max,
+            variableSpeed: e.variableSpeed,
+            minPumpSpeed: e.minPumpSpeed,
+            bowType: bow.type,
+          },
           ...extra,
         };
         const wanted = shown && !this.hiddenIds.has(e.systemId);
@@ -442,6 +466,28 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.info('OmniLogic: the controller lists no air temperature sensor.');
     }
     return found;
+  }
+
+  /**
+   * Use what the controller said before for anything this reply leaves out, so
+   * an odd reply can't widen a limit or turn a slider back into a switch.
+   */
+  private fillGaps(mspSystemId: number, bow: BodyOfWater): void {
+    const before = (e: EquipmentRef): ReportedFacts =>
+      this.accessories.find(
+        ({ context: c }) =>
+          c?.mspSystemId === mspSystemId &&
+          c.bowId === bow.systemId &&
+          c.equipmentId === e.systemId,
+      )?.context.reported ?? {};
+    for (const e of [...bow.heaters, ...bow.filters, ...bow.pumps]) {
+      const old = before(e);
+      e.min ??= old.min;
+      e.max ??= old.max;
+      e.variableSpeed ??= old.variableSpeed;
+      e.minPumpSpeed ??= old.minPumpSpeed;
+      bow.type ??= old.bowType;
+    }
   }
 
   /** Settings for a pump: its limits, and its slider if the owner chose one. */
@@ -564,7 +610,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
    */
   private removeUnwanted(wanted: Set<string>, all: AccessoryContext[]): void {
     const listed = new Map(all.map((c) => [this.uuidFor(c), c]));
-    const byId = new Set(all.map((c) => `${c.mspSystemId}:${c.equipmentId}`));
+    const slot = (c: AccessoryContext) => `${c?.mspSystemId}:${c?.bowId}:${c?.equipmentId}`;
+    const slots = new Set(all.map(slot));
     const remove: PlatformAccessory<AccessoryContext>[] = [];
     const missing: PlatformAccessory<AccessoryContext>[] = [];
     for (const a of this.accessories) {
@@ -572,17 +619,22 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       const c = a.context;
       const isUnwanted =
         listed.has(a.UUID) ||
-        this.hiddenIds.has(c?.equipmentId) ||
+        // Another controller can use the same IDs for other equipment.
+        (this.hiddenIds.has(c?.equipmentId) && c.mspSystemId === this.mspSystemId) ||
         this.isKindOff(c?.kind) ||
-        // The same thing now has a tile of another type, or another pool.
-        byId.has(`${c?.mspSystemId}:${c?.equipmentId}`);
+        // The same thing now has a tile of another type.
+        slots.has(slot(c));
       (isUnwanted ? remove : missing).push(a);
     }
     for (const a of missing) {
       const handler = this.handlers.get(a.UUID);
       if (handler) handler.listed = false;
       this.log.warn(
-        `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, add Equipment ID ${a.context?.equipmentId} to Hide Equipment IDs.`,
+        `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, ${
+          a.context?.mspSystemId === this.mspSystemId
+            ? `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
+            : 'remove it under Remove Individual Accessories in the Homebridge settings, because it belongs to another pool'
+        }.`,
       );
     }
     if (!remove.length) return;
@@ -654,6 +706,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   }
 
   private startPolling(): void {
+    if (this.shuttingDown) return;
     this.pollTimer = setInterval(() => {
       // One at a time, and less often while Hayward is struggling.
       if (this.refreshing || Date.now() < this.pollNotBefore) return;

@@ -366,7 +366,7 @@ describe('fire features (#31)', () => {
     cloud.msp = relay('Patio', 'RLY_FIREPIT');
     await discover();
     assert.ok(!names().includes('Patio'));
-    assert.match(logged('"Patio"').join(), /Equipment ID 5.*by its type.*Show Fire Features/);
+    assert.match(logged('"Patio"').join(), /Equipment ID 5.*by its type.*Fire Features, Off Only/);
   });
 
   for (const [name, hidden] of [

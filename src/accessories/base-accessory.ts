@@ -3,10 +3,15 @@ import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { OptimisticValue } from './optimistic-value';
-import { COMMAND_TIMEOUT_MS } from '../settings';
+import { COMMAND_TIMEOUT_MS, Deadline, deadlineIn } from '../settings';
+
+const OFF_PATIENCE_MS = 2_000;
 
 export abstract class BaseAccessory {
   private setQueue: Promise<unknown> = Promise.resolve();
+  private running: { deadline: Deadline; done: Promise<void> } | null = null;
+  /** Counts the offs, so older commands still waiting know they are stale. */
+  private offs = 0;
 
   constructor(
     protected readonly platform: OmniLogicPlatform,
@@ -43,7 +48,7 @@ export abstract class BaseAccessory {
     } else if (this.seenAt === null && this.listed && !this.saidSilent) {
       this.saidSilent = true;
       this.platform.log.info(
-        `OmniLogic: the controller doesn't report the state of ${this.ctx.name}, so Apple Home shows what you last asked for.`,
+        `OmniLogic: the controller doesn't report the state of ${this.ctx.name}, so Apple Home can only show what you last asked for.`,
       );
     }
     this.onTelemetry(snap);
@@ -58,10 +63,16 @@ export abstract class BaseAccessory {
     if (!current) throw this.noResponse();
   }
 
+  /** Never show a guessed "off" for something that can heat or run dry. */
+  private get mustBeSure(): boolean {
+    return ['heater', 'filter', 'pump'].includes(this.ctx.kind);
+  }
+
   protected readValue<T>(source: OptimisticValue<T>): T {
     if (source.isHeld) return source.value;
     this.assertCurrent();
-    if (this.seenAt !== null && !source.known) throw this.noResponse();
+    const isGuess = !source.known && !source.wasSet;
+    if (isGuess && (this.seenAt !== null || this.mustBeSure)) throw this.noResponse();
     return source.value;
   }
 
@@ -88,6 +99,9 @@ export abstract class BaseAccessory {
 
   /** Leave the equipment to whoever is working on it. "Off" is always sent. */
   protected requireInService(): void {
+    if (!this.platform.latestTelemetry) {
+      this.refuse('The plugin has not heard from the controller yet.');
+    }
     if (this.platform.isBeingServiced()) {
       this.refuse('The controller is in service or configuration mode, so someone may be working on the equipment.');
     }
@@ -140,15 +154,54 @@ export abstract class BaseAccessory {
    * so each completes before the next begins. HomeKit's time limit starts now,
    * so a command still waiting when it passes is dropped, not sent late.
    */
-  protected runSet<T>(fn: (deadline: number) => Promise<T>): Promise<T> {
-    const deadline = Date.now() + COMMAND_TIMEOUT_MS;
+  protected runSet<T>(fn: (deadline: Deadline) => Promise<T>): Promise<T> {
+    const deadline = deadlineIn(COMMAND_TIMEOUT_MS);
+    const { offs } = this;
     const next = this.setQueue.then(() => {
-      if (Date.now() >= deadline) {
+      if (offs !== this.offs) {
+        throw new Error('It was turned off before this could be sent.');
+      }
+      if (Date.now() >= deadline.at) {
         throw new Error('An earlier command took too long, so this one was not sent.');
       }
-      return fn(deadline);
+      const result = fn(deadline);
+      const running = { deadline, done: result.then(() => undefined, () => undefined) };
+      this.running = running;
+      return result.finally(() => {
+        if (this.running === running) this.running = null;
+      });
     });
     // Swallow errors from queue chain so a failure doesn't poison later sets.
+    this.setQueue = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * Turn something off ahead of everything still waiting. A command already on
+   * its way gets a moment to finish, so that it can't arrive after the "off".
+   */
+  protected runOff<T>(fn: (deadline: Deadline) => Promise<T>): Promise<T> {
+    this.offs += 1;
+    const { running } = this;
+    const deadline = deadlineIn(COMMAND_TIMEOUT_MS);
+    const send = async () => {
+      if (running) {
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          running.done,
+          new Promise((resolve) => (timer = setTimeout(resolve, OFF_PATIENCE_MS))),
+        ]);
+        clearTimeout(timer);
+        running.deadline.at = 0;
+      }
+      return fn(deadline);
+    };
+    const result = send();
+    const now = { deadline, done: result.then(() => undefined, () => undefined) };
+    this.running = now;
+    const next = result.finally(() => {
+      if (this.running === now) this.running = null;
+    });
     this.setQueue = next.catch(() => undefined);
     return next;
   }
@@ -170,9 +223,12 @@ export abstract class BaseAccessory {
     label: string,
     target: OptimisticValue<T>,
     value: T,
-    fn: (deadline: number) => Promise<void>,
+    fn: (deadline: Deadline) => Promise<void>,
+    isOff = false,
   ): Promise<void> {
-    await this.applySet(label, target, value, () => this.runSet(fn));
+    await this.applySet(label, target, value, () =>
+      isOff ? this.runOff(fn) : this.runSet(fn),
+    );
   }
 
   /** runApiSet for accessories that do their own queueing. */

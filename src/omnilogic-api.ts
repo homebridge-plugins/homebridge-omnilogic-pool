@@ -4,6 +4,8 @@ import {
   COMMAND_TIMEOUT_MS,
   OMNILOGIC_DATA_URL,
   READ_TIMEOUT_MS,
+  Deadline,
+  deadlineIn,
 } from './settings';
 import { TokenStore } from './token-store';
 import {
@@ -154,7 +156,7 @@ export class OmniLogicApi {
     bowId: number,
     heaterId: number,
     enabled: boolean,
-    deadline = Date.now() + COMMAND_TIMEOUT_MS,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetHeaterEnable', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -170,7 +172,7 @@ export class OmniLogicApi {
     bowId: number,
     heaterId: number,
     temperature: number,
-    deadline = Date.now() + COMMAND_TIMEOUT_MS,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetUIHeaterCmd', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -186,7 +188,7 @@ export class OmniLogicApi {
     bowId: number,
     equipmentId: number,
     value: number,
-    deadline = Date.now() + COMMAND_TIMEOUT_MS,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetUIEquipmentCmd', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -206,7 +208,7 @@ export class OmniLogicApi {
     bowId: number,
     lightId: number,
     look: { show: number; speed: number; brightness: number; v2: boolean },
-    deadline = Date.now() + COMMAND_TIMEOUT_MS,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     const version: RequestParameter[] = [
       { name: 'Version', dataType: 'String', value: '0' },
@@ -236,9 +238,9 @@ export class OmniLogicApi {
   private async callMutation(
     name: string,
     params: RequestParameter[],
-    deadline: number,
+    deadline: Deadline,
   ): Promise<void> {
-    const xml = await this.call(name, () => params, deadline);
+    const xml = await this.call(name, () => params, deadline, true);
     const parameters = extractParameters(xml);
     const status = firstNumber(parameters, 'Status');
     if (status === null) {
@@ -263,13 +265,14 @@ export class OmniLogicApi {
   private async call(
     name: string,
     params: () => RequestParameter[],
-    deadline = Date.now() + READ_TIMEOUT_MS,
+    deadline = deadlineIn(READ_TIMEOUT_MS),
+    isCommand = false,
   ): Promise<string> {
-    const token = await before(deadline, () => this.session.getToken());
+    const token = await before(deadline, () => this.session.getToken(isCommand));
     let { status, body, headers } = await this.post(name, params(), token, deadline);
     if (status === 401 || status === 403 || this.refusedInReply(status, body)) {
       this.log.debug(`OmniLogic: ${name} was refused, renewing the session.`);
-      const fresh = await before(deadline, () => this.session.replaceToken(token));
+      const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand));
       ({ status, body, headers } = await this.post(name, params(), fresh, deadline));
     }
     if (status < 200 || status >= 300) {
@@ -278,6 +281,7 @@ export class OmniLogicApi {
       );
       throw new HaywardError(explainHttpStatus(status), retryAfterMs(headers));
     }
+    if (!REFUSED_IN_REPLY.test(body)) this.session.confirm();
     return body;
   }
 
@@ -294,7 +298,7 @@ export class OmniLogicApi {
     name: string,
     params: RequestParameter[],
     token: string,
-    deadline: number,
+    deadline: Deadline,
   ): Promise<{ status: number; body: string; headers: any }> {
     const body = buildRequestXml(name, params);
     const headers: Record<string, string> = {
@@ -343,9 +347,9 @@ export class OmniLogicApi {
 }
 
 /** Start `run` if there is time left, and stop waiting for it when there isn't. */
-async function before<T>(deadline: number, run: () => Promise<T>): Promise<T> {
+async function before<T>(deadline: Deadline, run: () => Promise<T>): Promise<T> {
   const late = () => new HaywardError('Hayward did not answer in time.');
-  const left = deadline - Date.now();
+  const left = deadline.at - Date.now();
   if (left <= 0) throw late();
   let timer: NodeJS.Timeout | undefined;
   try {

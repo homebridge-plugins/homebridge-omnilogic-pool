@@ -4,6 +4,7 @@ import { OptimisticValue } from './optimistic-value';
 import { isEquipmentOn, isPriming, pumpSpeedToUse } from './switch-accessory';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
+import { Deadline } from '../settings';
 
 /** Wait this long for the finger to stop moving before sending a speed. */
 const SETTLE_MS = 400;
@@ -83,11 +84,12 @@ export class PumpSliderAccessory extends BaseAccessory {
     this.publish();
   }
 
-  /** Never waits, and cancels a speed that hasn't been sent yet. */
+  /** Goes ahead of everything, and cancels a speed that hasn't been sent yet. */
   private async turnOff(): Promise<void> {
     this.wanted = null;
     await this.runApiSet(this.ctx.name, this.on, false, (deadline) =>
       this.send(0, deadline),
+      true,
     );
     this.publish();
   }
@@ -95,10 +97,7 @@ export class PumpSliderAccessory extends BaseAccessory {
   private allowed(percent: number): number {
     const max = this.ctx.max ?? 100;
     let min = this.ctx.min ?? 1;
-    const heating = (this.ctx.heaterIds ?? []).some((id) => {
-      const enable = this.platform.latestTelemetry?.byId.get(id)?.['@_enable'];
-      return /^(yes|true|1)$/i.test(String(enable));
-    });
+    const heating = (this.ctx.heaterIds ?? []).some((id) => this.platform.isHeaterOn(id));
     if (heating && this.ctx.heaterMinSpeed && this.ctx.heaterMinSpeed > min) {
       min = Math.min(this.ctx.heaterMinSpeed, max);
       if (percent < min) {
@@ -122,7 +121,7 @@ export class PumpSliderAccessory extends BaseAccessory {
     return this.nextSend;
   }
 
-  private send(percent: number, deadline: number): Promise<void> {
+  private send(percent: number, deadline: Deadline): Promise<void> {
     const { mspSystemId, bowId, equipmentId } = this.ctx;
     return this.platform.api.setEquipmentState(
       mspSystemId,

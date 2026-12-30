@@ -2,6 +2,7 @@ import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
+import { Deadline } from '../settings';
 import { LightShow, showsForLight } from '../light-shows';
 
 /** lightState values that mean dark: off, powering off, cooldown. */
@@ -179,17 +180,26 @@ export class LightAccessory extends BaseAccessory {
    */
   private request(change: LightChange): Promise<void> {
     Object.assign(this.waiting, change);
-    this.nextSend ??= this.runSet(async (deadline) => {
+    if (this.nextSend) return this.nextSend;
+    const send = this.runSet(async (deadline) => {
       await new Promise((resolve) => setImmediate(resolve));
       const next = this.waiting;
       this.waiting = {};
       this.nextSend = null;
       await this.send(next, deadline);
     });
-    return this.nextSend;
+    this.nextSend = send;
+    // If its turn came too late, it was dropped without getting this far.
+    const forget = () => {
+      if (this.nextSend !== send) return;
+      this.nextSend = null;
+      this.waiting = {};
+    };
+    send.then(forget, forget);
+    return send;
   }
 
-  private async send(change: LightChange, deadline: number): Promise<void> {
+  private async send(change: LightChange, deadline: Deadline): Promise<void> {
     const { mspSystemId, bowId, equipmentId } = this.ctx;
     const picksLook =
       change.show !== undefined || change.brightness !== undefined;

@@ -13,7 +13,7 @@ Tested on a simulated controller, not on real pool equipment.
 
 - **Set a pump's speed with a slider.** Choose variable-speed pumps under
   *Pumps With a Speed Slider*. Speeds stay within your controller's limits, and
-  above what your heater needs while it is on. Apple Home shows these pumps as
+  above what your heater needs while the heater is on. Apple Home shows these pumps as
   fans, so "turn off the fans" also stops them. (#54)
 - **See the air temperature,** if your controller has a sensor. It's off until
   you turn it on in the settings. (#56)
@@ -42,10 +42,12 @@ Tested on a simulated controller, not on real pool equipment.
   had worked. "Off" works as soon as the plugin can sign in. (#39)
 - **A rejected password is tried rarely,** even across restarts, so Hayward is
   less likely to lock your account. The plugin also recovers by itself. (#41)
+- A light can no longer get stuck after a slow command.
 - Commands give up before Apple Home does and are never sent late or twice. If
   a change doesn't last, the log says so. (#42)
 - A pump turned on after priming no longer keeps its priming speed.
-- Tested on Homebridge 1.8, 1.11 and 2.6. (#37)
+- **"Off" goes first.** It no longer waits behind a slow command.
+- Works on Node.js 26. Tested on Homebridge 1.8, 1.11 and 2.6. (#37)
 
 ## [1.2.0-beta.1] - 2026-12-30
 

@@ -82,6 +82,7 @@ export class SwitchAccessory extends BaseAccessory {
         command,
         deadline,
       ),
+      !on,
     );
   }
 

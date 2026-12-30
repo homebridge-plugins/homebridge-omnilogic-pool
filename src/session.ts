@@ -1,7 +1,13 @@
 import axios, { AxiosInstance } from 'axios';
 import { randomBytes, scryptSync } from 'node:crypto';
 import { Logger } from 'homebridge';
-import { HaywardError, SignInError, explainConnectionError, retryAfterMs } from './errors';
+import {
+  HaywardError,
+  SignInError,
+  explainConnectionError,
+  explainHttpStatus,
+  retryAfterMs,
+} from './errors';
 import {
   OMNILOGIC_APP_ID,
   OMNILOGIC_AUTH_URL,
@@ -15,6 +21,8 @@ const TOKEN_TTL_MS = 23 * 60 * MINUTE;
 /** Wait this long after the first, second and later rejected passwords. */
 const REJECTED_WAITS = [5 * MINUTE, 15 * MINUTE, 60 * MINUTE];
 const MAX_NETWORK_WAIT = 5 * MINUTE;
+/** Someone tapping a tile may retry sooner than the plugin does by itself. */
+const COMMAND_GAP_MS = 10_000;
 
 /**
  * Everything about being signed in. Hayward's lockout rules are unknown, so
@@ -33,6 +41,12 @@ export class Session {
   private networkFailures = 0;
   private waitUntil = 0;
   private waitReason: Error | null = null;
+  /** Hayward named the wait itself, so nothing may cut it short. */
+  private waitIsFirm = false;
+  private lastTry = -Infinity;
+  /** Logins in a row whose session Hayward then refused. */
+  private uselessLogins = 0;
+  private lastLogin = -Infinity;
 
   constructor(
     private readonly username: string,
@@ -59,21 +73,26 @@ export class Session {
   }
 
   /** A token to use now, signing in if there isn't one. */
-  async getToken(): Promise<string> {
+  async getToken(isCommand = false): Promise<string> {
     if (!this.username || !this.password) {
       throw new SignInError('Enter your OmniLogic email and password in the plugin settings.');
     }
-    if (!this.isValid()) await this.once(() => this.signIn());
+    if (!this.isValid()) await this.once(() => this.signIn(isCommand));
     return this.token!;
   }
 
   /** Replace a token Hayward refused, unless another request already has. */
-  async replaceToken(refused: string): Promise<string> {
+  async replaceToken(refused: string, isCommand = false): Promise<string> {
     if (this.token === refused) {
       this.token = null;
       this.expiresAt = 0;
     }
-    return this.getToken();
+    return this.getToken(isCommand);
+  }
+
+  /** Hayward accepted the session, so signing in is worth it again. */
+  confirm(): void {
+    this.uselessLogins = 0;
   }
 
   private isValid(): boolean {
@@ -87,10 +106,15 @@ export class Session {
     return this.inFlight;
   }
 
-  private async signIn(): Promise<void> {
+  private async signIn(isCommand: boolean): Promise<void> {
     await this.loadCache();
     if (this.isValid()) return;
-    if (Date.now() < this.waitUntil && this.waitReason) throw this.waitReason;
+    const mayRetry =
+      isCommand && !this.waitIsFirm && Date.now() - this.lastTry >= COMMAND_GAP_MS;
+    if (Date.now() < this.waitUntil && this.waitReason && !mayRetry) {
+      throw this.waitReason;
+    }
+    this.lastTry = Date.now();
     if (this.refreshToken && (await this.refresh())) return;
     await this.login();
   }
@@ -127,6 +151,17 @@ export class Session {
   private async login(): Promise<void> {
     const wait = this.rejectedUntil() - Date.now();
     if (wait > 0) throw rejected(wait);
+    // The first repeat is free: a session can be refused by accident.
+    if (this.uselessLogins >= 2) {
+      const step = Math.min(this.uselessLogins - 1, REJECTED_WAITS.length) - 1;
+      const left = this.lastLogin + REJECTED_WAITS[step] - Date.now();
+      if (left > 0) {
+        throw new SignInError(
+          `Hayward accepts the login but then refuses the plugin's requests. ${waitText(left)}`,
+          left,
+        );
+      }
+    }
     let data: any;
     try {
       ({ data } = await this.http.post(OMNILOGIC_AUTH_URL, {
@@ -134,15 +169,22 @@ export class Session {
         password: this.password,
       }));
     } catch (err: any) {
-      if (err?.response?.status !== 401) this.failConnection(err);
+      const status = err?.response?.status;
+      // How Hayward answers for a locked account is unknown, so any refusal
+      // counts. 408 and 429 are about timing, not about the account.
+      if (!(status >= 400 && status < 500) || status === 408 || status === 429) {
+        this.failConnection(err);
+      }
       await this.recordRejection();
       // No `cause`: the axios error carries the password.
        
-      throw rejected(this.rejectedUntil() - Date.now());
+      throw rejected(this.rejectedUntil() - Date.now(), status);
     }
     if (!this.accept(data)) {
       this.failConnection(null, 'Hayward answered the sign-in without a session.');
     }
+    this.uselessLogins += 1;
+    this.lastLogin = Date.now();
     if (this.history) {
       this.history = null;
       await this.store?.clearHistory();
@@ -171,8 +213,10 @@ export class Session {
   }
 
   private failConnection(err: any, message?: string): never {
+    const asked = retryAfterMs(err?.response?.headers);
+    this.waitIsFirm = asked !== undefined || err?.response?.status === 429;
     const wait =
-      retryAfterMs(err?.response?.headers) ??
+      asked ??
       Math.min(5_000 * 2 ** this.networkFailures, MAX_NETWORK_WAIT);
     this.networkFailures += 1;
     this.waitUntil = Date.now() + wait;
@@ -205,13 +249,17 @@ export class Session {
   }
 }
 
-function rejected(waitMs: number): HaywardError {
+function rejected(waitMs: number, status = 401): HaywardError {
+  const why =
+    status === 401
+      ? 'Hayward rejected the login. Sign in to the OmniLogic app to check your email and password, then update them in the plugin settings.'
+      : `Could not sign in. ${explainHttpStatus(status)}`;
+  return new SignInError(`${why} ${waitText(waitMs)}`, waitMs);
+}
+
+function waitText(waitMs: number): string {
   const minutes = Math.max(1, Math.ceil(waitMs / MINUTE));
-  return new SignInError(
-    'Hayward rejected the login. Sign in to the OmniLogic app to check your email and password, then update them in the plugin settings. ' +
-      `To avoid locking your account, the plugin waits ${minutes} minute${minutes === 1 ? '' : 's'} before it tries again.`,
-    waitMs,
-  );
+  return `To avoid locking your account, the plugin waits ${minutes} minute${minutes === 1 ? '' : 's'} before it tries again.`;
 }
 
 function asText(v: unknown): string | null {

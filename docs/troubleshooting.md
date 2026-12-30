@@ -27,6 +27,9 @@ by itself when Hayward does. If Hayward's app works and the tiles don't recover
 in ten minutes, please
 [report it](https://github.com/kzaky/OmniLogic/issues/new/choose).
 
+A **new heater tile** also shows No Response until the pump has run once and the
+controller has measured the water.
+
 ## A tile flips back after I tap it
 
 The controller accepted the change and then reported something else. A schedule,
@@ -44,7 +47,9 @@ the OmniLogic app.
 
 The plugin keeps a tile when equipment goes missing, because removing it would
 also delete its room and automations. If it's gone for good, add its Equipment
-ID to **Hide Equipment IDs** and restart.
+ID to **Hide Equipment IDs** and restart. If it belonged to another pool or
+account, use **Remove Individual Accessories** in the Homebridge settings
+instead.
 
 ## One clear pool temperature
 

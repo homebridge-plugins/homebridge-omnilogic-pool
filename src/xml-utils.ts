@@ -150,7 +150,8 @@ export function extractEmbeddedPayload(
 export interface BodyOfWater {
   systemId: number;
   name: string;
-  type: string;
+  /** Undefined when the reply didn't say. */
+  type?: string;
   heaters: EquipmentRef[];
   filters: EquipmentRef[];
   pumps: EquipmentRef[];
@@ -202,9 +203,9 @@ export function buildTopology(
   ];
 
   const bows: BodyOfWater[] = bowNodes.map((bow) => ({
-    systemId: readSystemId(bow),
+    systemId: readBowId(bow),
     name: String(deepFind(bow, 'Name') ?? 'Body of Water'),
-    type: String(deepFind(bow, 'Type') ?? 'BOW_POOL'),
+    type: typeof bow?.Type === 'string' ? bow.Type : undefined,
     heaters: collectEquipment(bow, ['Heater'], (n) => ({
       min: readNumber(n, 'Min-Settable-Water-Temp'),
       max: readNumber(n, 'Max-Settable-Water-Temp'),
@@ -231,19 +232,30 @@ export function buildTopology(
   return { mspSystemId, backyardName, bows, airSensor, unsupported };
 }
 
+/**
+ * A pool's own ID. Taking one from the equipment inside it instead would make
+ * every tile look new, and lose their rooms.
+ */
+function readBowId(bow: any): number {
+  const id = Number(bow?.['System-Id'] ?? bow?.SystemId ?? bow?.systemId);
+  if (!(id > 0)) {
+    throw new Error('Hayward sent an incomplete description of your pool.');
+  }
+  return id;
+}
+
 function functionOf(node: any): { function?: string } {
   const value = deepFind(node, 'Function');
   return value === undefined ? {} : { function: String(value) };
 }
 
 function pumpDetails(node: any): Partial<EquipmentRef> {
+  const type = deepFind(node, 'Filter-Type') ?? deepFind(node, 'Type');
   return {
     ...functionOf(node),
     min: readNumber(node, 'Min-Pump-Speed'),
     max: readNumber(node, 'Max-Pump-Speed'),
-    variableSpeed: /VARIABLE_SPEED/.test(
-      String(deepFind(node, 'Filter-Type') ?? deepFind(node, 'Type') ?? ''),
-    ),
+    variableSpeed: type === undefined ? undefined : /VARIABLE_SPEED/.test(String(type)),
   };
 }
 

@@ -28,7 +28,7 @@ you need. There is no controller IP address to find.
 ## Set it up
 
 You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
-20, 22 or 24, and an OmniLogic login that shows your pool in Hayward's app.
+20, 22, 24 or 26, and an OmniLogic login that shows your pool in Hayward's app.
 
 1. In Homebridge, open **Plugins** and search for **Hayward OmniLogic Pool**.
 2. Install it. For a beta, open the plugin's menu and choose **Manage Version**.
@@ -72,8 +72,9 @@ Your equipment is found and added for you.
 
 - **Heaters** stay within the limits set on your controller, and never go above
   104°F. You can set a lower maximum for the pool and the spa.
-- **Pumps** stay within the speed limits set on your controller. A pump with a
-  slider also stays above the slowest speed your heater needs while it is on.
+- **Pumps** stay within the speed limits set on your controller. A
+  slider can't go below the slowest speed your heater needs while the heater is
+  on. Turning a heater on doesn't speed up a pump that is already slow.
 - **Fire features can't be turned on** from Apple Home or Siri, because nobody
   may be watching. They are left out unless you turn on *Fire Features, Off
   Only*. Schedules and themes on your controller can still light them.
@@ -117,8 +118,9 @@ the plugin starts.
 - Homebridge stores your password in plain text in `config.json`, as it does for
   every plugin. Keep that file private.
 - The plugin talks only to Hayward, over HTTPS, and collects nothing.
-- Its log hides names, addresses, IDs and any value it doesn't recognize. Still
-  read a log before you post it.
+- Its log hides your login, address and site, and any value from Hayward it
+  doesn't recognize. It does list your equipment by name and Equipment ID. Read
+  a log before you post it.
 
 ## Help and contributing
 

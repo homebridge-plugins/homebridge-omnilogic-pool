@@ -28,6 +28,14 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   disableLogs?: boolean;
 }
 
+export interface ReportedFacts {
+  min?: number;
+  max?: number;
+  variableSpeed?: boolean;
+  minPumpSpeed?: number;
+  bowType?: string;
+}
+
 export interface AccessoryContext {
   kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature';
   mspSystemId: number;
@@ -52,6 +60,8 @@ export interface AccessoryContext {
   equipmentName?: string;
   /** Set once limits and fire checks were made, so turning on is safe. */
   checked?: boolean;
+  /** What the controller last said, for replies that leave it out. */
+  reported?: ReportedFacts;
   /** Which account it came from, as a hash. */
   account?: string;
   /** Last real temperature reading, kept across restarts. */
