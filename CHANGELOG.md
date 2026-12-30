@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A theme that would run the pump too slowly for a heater is now also refused
+  while that heater is only just being turned on.
+- While Hayward asks for a break, the log says each reason once and no longer
+  repeats them in turns.
+
 ## [1.2.0-beta.7] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real
