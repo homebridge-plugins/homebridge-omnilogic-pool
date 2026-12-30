@@ -11,7 +11,7 @@ your home network when Hayward can't be reached, and for themes. The others only
 controller **on your home network**.
 Neither depends on which controller you own.
 
-| | This plugin (beta) | [OmniLogicLocal][l] 1.2.0 | [OmniLogic Controls][c] 1.3.0 | [homebridge-omnilogic][o] 1.0.0 |
+| | This plugin 1.2.0 | [OmniLogicLocal][l] 1.2.0 | [OmniLogic Controls][c] 1.3.0 | [homebridge-omnilogic][o] 1.0.0 |
 | --- | --- | --- | --- | --- |
 | **You need** | OmniLogic login. Controller address is optional | Controller address | Controller address | Controller address |
 | **Works without the internet** | [If you add the controller address][home]* | Yes | Yes | Yes |
@@ -28,8 +28,8 @@ Neither depends on which controller you own.
 | **Themes** | [If you add the controller address][themes]* | Yes | No | Yes |
 | **Air temperature** | Yes | Yes | No | No |
 
-\* Coming in the next version. Tested on a simulated controller, not confirmed on
-a real one yet.
+\* Tested on a simulated controller, not confirmed on a real one yet. The same
+goes for this plugin's light colors, pump slider, timers and alerts.
 
 **Choose this plugin** if you want to sign in and be done, you're on Homebridge
 1.8, or Homebridge can't reach your controller. Add the controller address if you

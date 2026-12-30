@@ -1,8 +1,7 @@
 # Pool light colors in Apple Home
 
-**This is only in the beta,** and has been tested on a simulated controller, not
-on a real light. In 1.1.0 you can turn a light on and off, and your controller
-decides which color it resumes.
+**You need version 1.2.0 or newer.** This has been tested on a simulated
+controller, not yet on a real light.
 
 ## Pick a color
 

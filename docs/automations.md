@@ -1,7 +1,7 @@
 # Automations
 
 These are ideas, **not yet tried on a real pool**. Watch each one work before
-you rely on it. The timers and the two alerts are only in the beta.
+you rely on it.
 
 To use your voice, see [Control your pool with Siri](siri.md).
 
@@ -73,4 +73,4 @@ first.
 
 Apple Home has no pump with a slider, so it's shown as a fan. **"Turn off the
 fans" also stops the pump.** Put it in a room without fans, and use its name
-with Siri. The slider is only in the beta.
+with Siri.

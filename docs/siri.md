@@ -1,6 +1,7 @@
 # Control your pool with Siri
 
-There is nothing to set up in the plugin for Siri. Once your pool is in Apple
+There is nothing to set up in the plugin for Siri. This is for version 1.2.0
+or newer. Once your pool is in Apple
 Home, Siri can use its tiles.
 
 **No owner has confirmed these phrases on a real pool yet.** Watch the equipment
@@ -8,19 +9,17 @@ the first time you use one.
 
 ## What to say
 
-"Beta" means you need the newest 1.2.0 beta. The rest is also in 1.1.0.
-
-| Say | What it does | Version |
-| --- | --- | --- |
-| "Turn on the pool light" | Turns it on. Your controller resumes its last color or show | 1.1.0 |
-| "Set the pool light to blue" | Picks the closest color your light has | Beta |
-| "Set the pool light to 60 percent" | Dims it, on lights that support it | Beta |
-| "Turn on Mardi Gras" | Starts that show, if you [added its switch](light-colors.md#a-switch-for-a-show) | Beta |
-| "Set the pool heater to 84 degrees" | Changes the temperature. It doesn't turn the heater on | 1.1.0 |
-| "Turn off the pool heater" | Switches the heater off | 1.1.0 |
-| "Turn on the waterfall" | Switches it on | 1.1.0 |
-| "Turn on the pool pump" | Starts it at its usual speed. In 1.1.0 it always runs at 100% | 1.1.0 |
-| "Set the pool pump to 60 percent" | Changes its speed, if you chose a speed slider for it | Beta |
+| Say | What it does |
+| --- | --- |
+| "Turn on the pool light" | Turns it on. Your controller resumes its last color or show |
+| "Set the pool light to blue" | Picks the closest color your light has |
+| "Set the pool light to 60 percent" | Dims it, on lights that support it |
+| "Turn on Mardi Gras" | Starts that show, if you [added its switch](light-colors.md#a-switch-for-a-show) |
+| "Set the pool heater to 84 degrees" | Changes the temperature. It doesn't turn the heater on |
+| "Turn off the pool heater" | Switches the heater off |
+| "Turn on the waterfall" | Switches it on |
+| "Turn on the pool pump" | Starts it at its usual speed |
+| "Set the pool pump to 60 percent" | Changes its speed, if you chose a speed slider for it |
 
 Use the names of your own tiles. Lights, pumps and waterfalls are named after
 what your controller calls them. A heater is named after its water, such as
@@ -35,8 +34,6 @@ what your controller calls them. A heater is named after its water, such as
   also stops the pump**.
 
 ## What Siri can't do
-
-These limits are in the beta:
 
 - **Turn on a fire feature.** It can only turn one off, and only if you chose to
   show it.
