@@ -2,16 +2,18 @@ import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
-
-const F_MIN = 50;
-const F_MAX = 104;
+import { F_MAX, F_MIN, Range, clamp } from '../safety';
 
 export class HeaterAccessory extends BaseAccessory {
   private service!: Service;
   private readonly targetTempC = new OptimisticValue(26);
   private readonly enabled = new OptimisticValue(false);
+  private limitsF: Range = { min: F_MIN, max: F_MAX };
+  /** Last setpoint the controller reported. */
+  private reportedF: number | null = null;
 
   protected setup(): void {
+    this.limitsF = { min: this.ctx.min ?? F_MIN, max: this.ctx.max ?? F_MAX };
     this.service = this.getOrAddService(this.platform.Service.Thermostat);
     this.service.setCharacteristic(
       this.platform.Characteristic.Name,
@@ -42,12 +44,16 @@ export class HeaterAccessory extends BaseAccessory {
         ],
       });
 
-    const minC = this.fToC(F_MIN);
-    const maxC = this.fToC(F_MAX);
-    this.service
-      .getCharacteristic(this.platform.Characteristic.TargetTemperature)
+    const minC = this.fToC(this.limitsF.min);
+    const maxC = this.fToC(this.limitsF.max);
+    const target = this.service.getCharacteristic(
+      this.platform.Characteristic.TargetTemperature,
+    );
+    // A tile restored from an older version may hold a value outside the range.
+    target.value = this.shownTarget();
+    target
       .setProps({ minValue: minC, maxValue: maxC, minStep: 0.5 })
-      .onGet(() => this.targetTempC.value)
+      .onGet(() => this.shownTarget())
       .onSet(this.handleTargetTempSet.bind(this));
 
     this.service
@@ -88,6 +94,7 @@ export class HeaterAccessory extends BaseAccessory {
       this.accessory.context.lastTempC = this.fToC(reportedF);
     }
     if (Number.isFinite(setpointF) && setpointF > 0) {
+      this.reportedF = setpointF;
       this.targetTempC.report(this.fToC(setpointF));
     }
     if (node) this.enabled.report(enabled);
@@ -105,7 +112,7 @@ export class HeaterAccessory extends BaseAccessory {
     }
     this.service.updateCharacteristic(
       this.platform.Characteristic.TargetTemperature,
-      this.targetTempC.value,
+      this.shownTarget(),
     );
     this.service.updateCharacteristic(
       this.platform.Characteristic.CurrentHeatingCoolingState,
@@ -124,28 +131,43 @@ export class HeaterAccessory extends BaseAccessory {
   private async handleTargetStateSet(value: CharacteristicValue): Promise<void> {
     const want =
       value === this.platform.Characteristic.TargetHeatingCoolingState.HEAT;
-    await this.runApiSet('Heater enable', this.enabled, want, () =>
-      this.platform.api.setHeaterEnable(
-        this.ctx.mspSystemId,
-        this.ctx.bowId,
-        this.ctx.equipmentId,
-        want,
-      ),
-    );
+    const { mspSystemId, bowId, equipmentId, name } = this.ctx;
+    await this.runApiSet(name, this.enabled, want, async () => {
+      if (want && this.reportedF !== null && this.reportedF > this.limitsF.max) {
+        // Otherwise turning it on would heat past the owner's limit.
+        await this.platform.api.setHeaterSetpoint(
+          mspSystemId,
+          bowId,
+          equipmentId,
+          this.limitsF.max,
+        );
+        this.reportedF = this.limitsF.max;
+      }
+      await this.platform.api.setHeaterEnable(mspSystemId, bowId, equipmentId, want);
+    });
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {
-    const tempF = this.cToF(Number(value));
+    const tempF = clamp(this.cToF(Number(value)), this.limitsF);
     // Store it the way telemetry will report it back, so the two can match.
     const tempC = this.fToC(tempF);
-    await this.runApiSet('Heater setpoint', this.targetTempC, tempC, () =>
-      this.platform.api.setHeaterSetpoint(
+    await this.runApiSet(this.ctx.name, this.targetTempC, tempC, async () => {
+      await this.platform.api.setHeaterSetpoint(
         this.ctx.mspSystemId,
         this.ctx.bowId,
         this.ctx.equipmentId,
         tempF,
-      ),
-    );
+      );
+      this.reportedF = tempF;
+    });
+  }
+
+  /** HomeKit rejects a value outside the range it was given. */
+  private shownTarget(): number {
+    return clamp(this.targetTempC.value, {
+      min: this.fToC(this.limitsF.min),
+      max: this.fToC(this.limitsF.max),
+    });
   }
 
   private fToC(f: number): number {

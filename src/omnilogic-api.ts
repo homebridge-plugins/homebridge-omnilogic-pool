@@ -21,8 +21,9 @@ import {
   firstString,
   namedChildren,
   parseXml,
-  redactXml,
 } from './xml-utils';
+import { SignInError, explainConnectionError, explainHttpStatus } from './errors';
+import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
 
 export {
   BackyardTopology,
@@ -67,6 +68,7 @@ export class OmniLogicApi {
   private tokenExpiresAt = 0;
   private loginInFlight: Promise<void> | null = null;
   private cacheLoaded = false;
+  private siteId: number | null = null;
 
   constructor(
     private readonly username: string,
@@ -101,7 +103,7 @@ export class OmniLogicApi {
         this.refreshTokenValue = cached.refreshToken;
         this.userId = cached.userId;
         this.tokenExpiresAt = cached.expiresAt;
-        this.log.info('OmniLogic: restored cached session token.');
+        this.log.info('OmniLogic: still signed in from last time.');
         if (Date.now() < this.tokenExpiresAt) return;
       }
     }
@@ -127,11 +129,25 @@ export class OmniLogicApi {
   }
 
   private async doLogin(): Promise<void> {
-    const resp = await this.auth.post(OMNILOGIC_AUTH_URL, {
-      email: this.username,
-      password: this.password,
-    });
-    this.applyAuthResponse(resp.data, 'login');
+    let data: any;
+    try {
+      const resp = await this.auth.post(OMNILOGIC_AUTH_URL, {
+        email: this.username,
+        password: this.password,
+      });
+      data = resp.data;
+    } catch (err: any) {
+      // No `cause`: the axios error carries the password.
+      if (err?.response?.status === 401) {
+         
+        throw new SignInError(
+          'Hayward rejected the login. Sign in to the OmniLogic app to check your email and password, then update them in the plugin settings.',
+        );
+      }
+       
+      throw new SignInError(`Could not sign in. ${explainConnectionError(err)}`);
+    }
+    this.applyAuthResponse(data, 'login');
   }
 
   private async doRefresh(): Promise<void> {
@@ -144,21 +160,19 @@ export class OmniLogicApi {
   private applyAuthResponse(data: any, source: 'login' | 'refresh'): void {
     if (this.debug) {
       const keys = data && typeof data === 'object' ? Object.keys(data) : [];
-      this.log.info(`OmniLogic ${source} response keys: ${keys.join(', ')}`);
+      this.log.info(`OmniLogic ${source} response fields: ${keys.length}`);
     }
     const token = coerceString(data?.token);
     const refreshToken = coerceString(data?.refreshToken);
     const userId = coerceString(data?.userID ?? data?.userId);
     if (!token) {
-      throw new Error(`OmniLogic auth (${source}) returned no token.`);
+      throw new SignInError('Hayward answered the sign-in without a session.');
     }
     this.token = token;
     this.refreshTokenValue = refreshToken ?? this.refreshTokenValue;
     this.userId = userId ?? this.userId;
     this.tokenExpiresAt = Date.now() + TOKEN_TTL_MS;
-    this.log.info(
-      `OmniLogic: ${source} succeeded (userId ${this.userId ? 'present' : 'missing'}).`,
-    );
+    this.log[source === 'login' ? 'info' : 'debug']('OmniLogic: signed in to Hayward.');
 
     if (this.tokenStore) {
       void this.tokenStore.save({
@@ -182,22 +196,25 @@ export class OmniLogicApi {
     const item = Array.isArray(items) ? items[0] : items;
     if (!item) {
       this.log.warn(
-        'OmniLogic GetSiteList response (first 1000 chars, redacted):\n' +
-          redactXml(xml).slice(0, 1000),
+        'OmniLogic: Hayward sent no site. Its answer was:\n' +
+          this.describe(xml).slice(0, 1000),
       );
-      throw new Error('OmniLogic: no sites found on this account.');
+      throw new SignInError(
+        'This Hayward account has no pool controller. Check that the same login shows your pool in the OmniLogic app.',
+      );
     }
     const fields = namedChildren(item);
     const mspSystemId =
       firstNumber(fields, 'MspSystemID') ?? firstNumber(fields, 'MspSystemId');
     if (mspSystemId == null) {
       this.log.warn(
-        'OmniLogic GetSiteList item missing MspSystemID (first 1000 chars):\n' +
-          redactXml(xml).slice(0, 1000),
+        'OmniLogic: the site has no controller ID. Hayward answered:\n' +
+          this.describe(xml).slice(0, 1000),
       );
-      throw new Error('OmniLogic: site list response missing MspSystemID.');
+      throw new Error('Hayward sent no controller ID.');
     }
     const backyardName = firstString(fields, 'BackyardName') ?? 'OmniLogic';
+    this.siteId = mspSystemId;
     return { mspSystemId, backyardName };
   }
 
@@ -280,22 +297,6 @@ export class OmniLogicApi {
     ]);
   }
 
-  async setFilterSpeed(
-    mspSystemId: number,
-    bowId: number,
-    filterId: number,
-    speedPercent: number,
-  ): Promise<void> {
-    const clamped = Math.max(0, Math.min(100, Math.round(speedPercent)));
-    await this.callMutation('SetUIFilterSpeedCmd', [
-      { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
-      { name: 'PoolID', dataType: 'int', value: bowId },
-      { name: 'FilterID', dataType: 'int', value: filterId },
-      { name: 'Speed', dataType: 'int', value: clamped },
-      ...NO_SCHEDULE,
-    ]);
-  }
-
   /**
    * Pick a show. This also turns the light on. The two commands differ in
    * more than their name: only V2 takes Version, only V1 takes Reserved.
@@ -335,14 +336,20 @@ export class OmniLogicApi {
     params: RequestParameter[],
   ): Promise<void> {
     const xml = await this.callWithAuthRetry(name, params);
-    const status = firstNumber(extractParameters(xml), 'Status');
+    const parameters = extractParameters(xml);
+    const status = firstNumber(parameters, 'Status');
     if (status === null) {
       // An error page or empty body is not a yes. Claiming success here could
       // show a heater as off while it is still running.
-      throw new Error(`OmniLogic ${name} was not confirmed by the cloud.`);
+      throw new Error(
+        'Hayward did not confirm the command, so it may not have happened.',
+      );
     }
     if (status !== 0) {
-      throw new Error(`OmniLogic ${name} failed (Status=${status}).`);
+      const reason = haywardMessage(parameters, this.secrets());
+      throw new Error(
+        `The controller refused the command (status ${status}${reason && `: ${reason}`}).`,
+      );
     }
   }
 
@@ -359,9 +366,8 @@ export class OmniLogicApi {
       ({ status, body } = await tryOnce());
     }
     if (status < 200 || status >= 300) {
-      throw new Error(
-        `OmniLogic ${name} failed with HTTP ${status}: ${redactXml(body).slice(0, 300)}`,
-      );
+      this.log.debug(`OmniLogic: ${name} got HTTP ${status}: ${this.describe(body).slice(0, 300)}`);
+      throw new Error(explainHttpStatus(status));
     }
     return body;
   }
@@ -395,7 +401,7 @@ export class OmniLogicApi {
     if (siteParam !== undefined) headers['SiteID'] = String(siteParam.value);
 
     if (this.debug) {
-      this.log.info(`OmniLogic ${name} request:\n` + redactXml(body));
+      this.log.info(`OmniLogic ${name} request:\n` + this.describe(body));
     }
     try {
       const resp = await this.data.post('', body, { headers });
@@ -404,16 +410,30 @@ export class OmniLogicApi {
       if (this.debug) {
         this.log.info(
           `OmniLogic ${name} response (HTTP ${resp.status}):\n` +
-            redactXml(text),
+            this.describe(text),
         );
       }
       return { status: resp.status, body: text };
     } catch (err: any) {
-      const detail = err?.code || err?.message || 'unknown error';
       // No `cause`: the axios error carries the session token in its headers.
       // eslint-disable-next-line preserve-caught-error
-      throw new Error(`OmniLogic ${name} transport error: ${detail}`);
+      throw new Error(explainConnectionError(err));
     }
+  }
+
+  private secrets(): unknown[] {
+    return [
+      this.password,
+      this.username,
+      this.token,
+      this.refreshTokenValue,
+      this.userId,
+      this.siteId,
+    ];
+  }
+
+  private describe(xml: string): string {
+    return maskSecrets(describeXml(xml), this.secrets());
   }
 }
 

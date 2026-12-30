@@ -1,0 +1,153 @@
+/**
+ * A strict stand-in for Hayward's cloud: it refuses anything the published
+ * clients wouldn't send. Agreeing with them is not proof of what a real
+ * controller does.
+ */
+export const MSP = `<Response><MSPConfig><Backyard><System-Id>0</System-Id><Name>Home</Name>
+  <Body-of-water><System-Id>1</System-Id><Name>Pool</Name>
+    <Filter><System-Id>2</System-Id><Name>Filter Pump</Name></Filter>
+    <Heater><System-Id>3</System-Id></Heater>
+    <ColorLogic-Light><System-Id>4</System-Id><Name>Pool Light</Name></ColorLogic-Light>
+    <Relay><System-Id>5</System-Id><Name>Waterfall</Name></Relay>
+    <Chlorinator><System-Id>6</System-Id><Name>Chlorinator</Name></Chlorinator>
+  </Body-of-water></Backyard></MSPConfig></Response>`;
+
+export const status = (n: number, message = '') =>
+  `<Response><Parameters><Parameter name="Status">${n}</Parameter>${
+    message && `<Parameter name="StatusMessage">${message}</Parameter>`
+  }</Parameters></Response>`;
+
+type Rule = [type: string, ok: (v: string) => boolean];
+const int = (min: number, max: number): Rule => [
+  'int',
+  (v) => /^-?\d+$/.test(v) && +v >= min && +v <= max,
+];
+const byte = (min: number, max: number): Rule => ['byte', int(min, max)[1]];
+const bool: Rule = ['bool', (v) => v === 'True' || v === 'False'];
+const version: Rule = ['String', (v) => v === '0'];
+const id = int(1, 99);
+const site: Rule = ['int', (v) => v === '9'];
+const schedule = {
+  IsCountDownTimer: bool,
+  StartTimeHours: int(0, 23),
+  StartTimeMinutes: int(0, 59),
+  EndTimeHours: int(0, 23),
+  EndTimeMinutes: int(0, 59),
+  DaysActive: int(0, 127),
+  Recurring: bool,
+};
+const look = { Show: byte(0, 26), Speed: byte(0, 8), Brightness: byte(0, 4) };
+
+/** Names, types and ranges from omnilogic@0.6.1 on PyPI. */
+const COMMANDS: Record<string, Record<string, Rule>> = {
+  GetSiteList: { UserID: ['String', (v) => v === '424242'] },
+  GetMspConfigFile: { MspSystemID: site, Version: version },
+  GetTelemetryData: { MspSystemID: site },
+  SetHeaterEnable: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Enabled: bool },
+  SetUIHeaterCmd: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Temp: int(50, 104) },
+  SetUIEquipmentCmd: { MspSystemID: site, PoolID: id, EquipmentID: id, IsOn: int(0, 100), ...schedule },
+  SetStandAloneLightShow: { MspSystemID: site, PoolID: id, LightID: id, ...look, Reserved: byte(0, 0), ...schedule },
+  SetStandAloneLightShowV2: { MspSystemID: site, Version: version, PoolID: id, LightID: id, ...look, ...schedule },
+};
+/** Where the plugin knowingly differs from that client. */
+export const EXCEPTIONS = {
+  // It uses SetCHLORParams. Whether this works is unconfirmed (issue #53).
+  chlorinatorUsesEquipmentCommand: true,
+};
+const ON_OFF_ONLY = new Set(['4', '5']);
+
+export interface Reply {
+  status: number;
+  data: string;
+}
+
+export class FakeCloud {
+  state = {
+    waterTemp: 85,
+    filterSpeed: 0,
+    lastSpeed: 100,
+    setpoint: 88,
+    heater: 'no',
+    lightState: 0,
+    currentShow: 3,
+    brightness: 4,
+    relay: 0,
+    chlorinator: 0,
+  };
+  msp = MSP;
+  setStatus = 0;
+  setReply: string | null = null;
+  relayNode = '';
+  telemetryDown = false;
+  /** Replies to give, once each, before answering normally. */
+  faults: Reply[] = [];
+  loginStatus = 200;
+  loginError: string | null = null;
+  token = 't';
+  sent: { name: string; params: Record<string, string> }[] = [];
+  reads: string[] = [];
+  /** Broken rules. The tests fail if there are any. */
+  violations: string[] = [];
+
+  telemetry(): string {
+    const s = this.state;
+    return `<STATUS version="1.11"><Backyard systemId="0" airTemp="77" state="1"/>
+      <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
+      <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
+      <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
+      <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
+      ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
+      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
+  }
+
+  handle(xml: string, headers: Record<string, unknown>): Reply {
+    const name = /<Name>(\w+)<\/Name>/.exec(xml)![1];
+    const params: Record<string, string> = {};
+    const types: Record<string, string> = {};
+    for (const m of xml.matchAll(/name="(\w+)" dataType="(\w+)">([^<]*)</g)) {
+      types[m[1]] = m[2];
+      params[m[1]] = m[3];
+    }
+    this.check(name, params, types, headers);
+    const fault = this.faults.shift();
+    if (fault) return fault;
+    const ok = (data: string): Reply => ({ status: 200, data });
+    if (name.startsWith('Get')) this.reads.push(name);
+    switch (name) {
+      case 'GetSiteList':
+        return ok('<Response><Item><P name="MspSystemID">9</P><P name="BackyardName">Home</P></Item></Response>');
+      case 'GetMspConfigFile':
+        return ok(this.msp);
+      case 'GetTelemetryData':
+        return ok(this.telemetryDown ? status(6) : this.telemetry());
+    }
+    this.sent.push({ name, params });
+    return ok(this.setReply ?? status(this.setStatus));
+  }
+
+  private check(
+    name: string,
+    params: Record<string, string>,
+    types: Record<string, string>,
+    headers: Record<string, unknown>,
+  ): void {
+    const bad = (why: string) => this.violations.push(`${name}: ${why}`);
+    const rules = COMMANDS[name];
+    if (!rules) {
+      bad('unknown command');
+      return;
+    }
+    if (headers.Token !== this.token) bad(`Token header is ${headers.Token}`);
+    const siteId = name === 'GetSiteList' ? undefined : '9';
+    if (headers.SiteID !== siteId) bad(`SiteID header is ${headers.SiteID}`);
+    for (const p of new Set([...Object.keys(rules), ...Object.keys(params)])) {
+      if (!rules[p]) bad(`unexpected parameter ${p}`);
+      else if (!(p in params)) bad(`missing parameter ${p}`);
+      else if (types[p] !== rules[p][0]) bad(`${p} has type ${types[p]}`);
+      else if (!rules[p][1](params[p])) bad(`${p} is ${params[p]}`);
+    }
+    if (name === 'SetUIEquipmentCmd' && ON_OFF_ONLY.has(params.EquipmentID) && +params.IsOn > 1) {
+      bad(`IsOn is ${params.IsOn} for something that only takes 0 or 1`);
+    }
+  }
+}

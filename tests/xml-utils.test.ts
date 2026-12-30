@@ -13,7 +13,6 @@ import {
   firstString,
   namedChildren,
   readSystemId,
-  redactXml,
 } from '../src/xml-utils';
 
 describe('escapeXml', () => {
@@ -70,36 +69,6 @@ describe('buildRequestXml', () => {
       { name: 'On', dataType: 'bool', value: true },
     ]);
     assert.match(body, /<Parameter name="On" dataType="bool">True<\/Parameter>/);
-  });
-});
-
-describe('redactXml', () => {
-  it('masks Password regardless of attribute order', () => {
-    const a = '<Parameter name="Password" dataType="String">hunter2</Parameter>';
-    const b = '<Parameter dataType="String" name="Password">hunter2</Parameter>';
-    assert.match(redactXml(a), /\*\*\*REDACTED\*\*\*/);
-    assert.match(redactXml(b), /\*\*\*REDACTED\*\*\*/);
-    assert.doesNotMatch(redactXml(a), /hunter2/);
-    assert.doesNotMatch(redactXml(b), /hunter2/);
-  });
-
-  it('masks Token parameter and bare <Token> elements', () => {
-    const xml =
-      '<Parameter name="Token" dataType="String">abc.def</Parameter>' +
-      '<Token>xyz.ghi</Token>';
-    const out = redactXml(xml);
-    assert.doesNotMatch(out, /abc\.def/);
-    assert.doesNotMatch(out, /xyz\.ghi/);
-  });
-
-  it('leaves UserName and other parameters untouched', () => {
-    const xml =
-      '<Parameter name="UserName" dataType="String">me@example.com</Parameter>';
-    assert.equal(redactXml(xml), xml);
-  });
-
-  it('returns falsy input unchanged', () => {
-    assert.equal(redactXml(''), '');
   });
 });
 

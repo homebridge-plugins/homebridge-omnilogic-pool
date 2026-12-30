@@ -2,6 +2,7 @@ import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
 import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
+import { clamp } from '../safety';
 
 /**
  * Generic on/off equipment (pumps, chlorinator, relays).
@@ -68,8 +69,16 @@ export class SwitchAccessory extends BaseAccessory {
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
+    if (on && this.ctx.fire) {
+      this.platform.log.warn(
+        `${this.ctx.name}: not turned on. This plugin can only turn fire features off, because nobody may be watching the flame.`,
+      );
+      this.publish();
+      const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
+      throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
+    }
     const onValue = this.onValue();
-    await this.runApiSet(`${this.ctx.name} set`, this.on, on, () =>
+    await this.runApiSet(this.ctx.name, this.on, on, () =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
         this.ctx.bowId,
@@ -86,7 +95,10 @@ export class SwitchAccessory extends BaseAccessory {
         return 1;
       case 'filter':
       case 'pump':
-        return this.pumpSpeed;
+        return clamp(this.pumpSpeed, {
+          min: this.ctx.min ?? 1,
+          max: this.ctx.max ?? 100,
+        });
       default:
         return 100;
     }

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Fire pits and other fire features can no longer be turned on** from Apple
+  Home or Siri, because nobody may be watching. New ones are left out unless
+  you turn on *Show Fire Features*. A tile you already have stays in its room
+  and can still turn the feature off. Automations that turn one on will stop
+  working. Schedules and themes on your controller are not affected. (#31)
+- **Problems are explained in plain words**, such as a rejected login, with
+  what to do next. (#34)
+
+### Added
+
+- **Heaters and pumps stay within the limits set on your controller.** You can
+  also set a lower maximum for the pool and the spa. If the heater is set
+  above your maximum, turning it on lowers it first. (#32)
+- The log sums up the tiles it added and names equipment it can't control yet.
+
+### Security
+
+- Debug logs now hide every value the plugin doesn't recognize. Before, your
+  address, phone number or site name could appear in them. If you posted a log
+  publicly, check it. (#30)
+
 ## [1.2.0-beta.1] - 2026-12-30
 
 **A test version.** Everything here was tested on a simulated controller, not
@@ -132,7 +155,11 @@ may look different: they now show what your OmniLogic controller reports.
 
 ## [1.0.0] - 2026-05-12
 
-First stable release. All features validated against real hardware.
+First stable release.
+
+_Correction, 2026-12-30: this said all features were validated on real
+hardware. Later versions fixed heater and light faults that were present here,
+so don't rely on that statement._
 
 ### Added
 

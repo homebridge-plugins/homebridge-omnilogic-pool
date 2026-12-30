@@ -12,73 +12,14 @@ import { HOLD_MS } from '../src/accessories/optimistic-value';
 import { ALL_SHOW_NAMES } from '../src/light-shows';
 import { OmniLogicPlatform } from '../src/platform';
 import { AccessoryContext } from '../src/types';
+import { FakeCloud, MSP, status } from './fake-cloud';
+import { describeXml } from '../src/log-privacy';
 
 // The whole plugin on real Homebridge/HAP classes; only the HTTP layer is fake.
 
 const storage = mkdtempSync(path.join(tmpdir(), 'omnilogic-hb-'));
 User.setStoragePath(storage);
 process.on('exit', () => rmSync(storage, { recursive: true, force: true }));
-
-const MSP = `<Response><MSPConfig><Backyard><System-Id>0</System-Id><Name>Home</Name>
-  <Body-of-water><System-Id>1</System-Id><Name>Pool</Name>
-    <Filter><System-Id>2</System-Id><Name>Filter Pump</Name></Filter>
-    <Heater><System-Id>3</System-Id></Heater>
-    <ColorLogic-Light><System-Id>4</System-Id><Name>Pool Light</Name></ColorLogic-Light>
-    <Relay><System-Id>5</System-Id><Name>Waterfall</Name></Relay>
-    <Chlorinator><System-Id>6</System-Id><Name>Chlorinator</Name></Chlorinator>
-  </Body-of-water></Backyard></MSPConfig></Response>`;
-const status = (n: number) =>
-  `<Response><Parameters><Parameter name="Status">${n}</Parameter></Parameters></Response>`;
-
-class FakeCloud {
-  state = {
-    waterTemp: 85,
-    filterSpeed: 0,
-    lastSpeed: 100,
-    setpoint: 88,
-    heater: 'no',
-    lightState: 0,
-    currentShow: 3,
-    brightness: 4,
-    relay: 0,
-    chlorinator: 0,
-  };
-  msp = MSP;
-  setStatus = 0;
-  setReply: string | null = null;
-  relayNode = '';
-  telemetryDown = false;
-  sent: { name: string; params: Record<string, string> }[] = [];
-
-  telemetry(): string {
-    const s = this.state;
-    return `<STATUS version="1.11"><Backyard systemId="0" airTemp="77" state="1"/>
-      <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
-      <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
-      <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
-      <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
-      ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
-      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
-  }
-
-  handle(xml: string): string {
-    const name = /<Name>(\w+)<\/Name>/.exec(xml)![1];
-    switch (name) {
-      case 'GetSiteList':
-        return '<Response><Item><P name="MspSystemID">9</P><P name="BackyardName">Home</P></Item></Response>';
-      case 'GetMspConfigFile':
-        return this.msp;
-      case 'GetTelemetryData':
-        return this.telemetryDown ? status(6) : this.telemetry();
-    }
-    const params: Record<string, string> = {};
-    for (const m of xml.matchAll(/name="(\w+)" dataType="\w+">([^<]*)</g)) {
-      params[m[1]] = m[2];
-    }
-    this.sent.push({ name, params });
-    return this.setReply ?? status(this.setStatus);
-  }
-}
 
 let cloud: FakeCloud;
 let hb: HomebridgeAPI;
@@ -98,13 +39,18 @@ function makePlatform(config = {}): OmniLogicPlatform {
     hb as any,
   );
   const http = p.api as unknown as { auth: AxiosInstance; data: AxiosInstance };
-  http.auth.defaults.adapter = async (config) => ({
-    data: { token: 't', refreshToken: 'r', userID: 424242 },
-    status: 200, statusText: '', headers: {}, config,
-  });
+  http.auth.defaults.adapter = async (config) => {
+    if (cloud.loginError) throw Object.assign(new Error('pw'), { code: cloud.loginError, config });
+    if (cloud.loginStatus !== 200) {
+      throw Object.assign(new Error('pw'), { response: { status: cloud.loginStatus }, config });
+    }
+    return {
+      data: { token: cloud.token, refreshToken: 'r', userID: 424242 },
+      status: 200, statusText: '', headers: {}, config,
+    };
+  };
   http.data.defaults.adapter = async (config) => ({
-    data: cloud.handle(config.data),
-    status: 200, statusText: '', headers: {}, config,
+    ...cloud.handle(config.data, config.headers), statusText: '', headers: {}, config,
   });
   return p;
 }
@@ -132,6 +78,7 @@ const light = () => pushed('Pool Light', 'Lightbulb', 'On');
 beforeEach(async () => {
   mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: Date.now() });
   logs = [];
+  rmSync(path.join(storage, 'persist'), { recursive: true, force: true });
   cloud = new FakeCloud();
   hb = new HomebridgeAPI();
   platform = makePlatform();
@@ -139,6 +86,7 @@ beforeEach(async () => {
 afterEach(() => {
   hb.signalShutdown();
   mock.timers.reset();
+  assert.deepEqual(cloud.violations, []);
 });
 
 describe('telemetry reaches HomeKit', () => {
@@ -172,7 +120,7 @@ describe('telemetry reaches HomeKit', () => {
     assert.equal(pushed('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState'), 1);
     assert.equal(pushed('Pool Heater', 'Thermostat', 'TargetTemperature'), 33.5);
     assert.equal(pushed('Pool Water Temperature', 'TemperatureSensor', 'CurrentTemperature'), 32.2);
-    assert.deepEqual(logs.filter((l) => l.includes('handler failed')), []);
+    assert.deepEqual(logs.filter((l) => l.includes('could not update')), []);
   });
 });
 
@@ -471,10 +419,10 @@ describe('bad cloud responses', () => {
     cloud.telemetryDown = true;
     await assert.rejects(poll());
     await assert.rejects(poll());
-    assert.equal(logs.filter((l) => l.startsWith('warn: OmniLogic: telemetry')).length, 1);
+    assert.equal(logs.filter((l) => l.startsWith('warn: OmniLogic: could not get')).length, 1);
     cloud.telemetryDown = false;
     await poll();
-    assert.equal(logs.filter((l) => l.includes('recovered')).length, 1);
+    assert.equal(logs.filter((l) => l.includes('up to date again')).length, 1);
   });
 
   it('never logs the user id', async () => {
@@ -482,5 +430,331 @@ describe('bad cloud responses', () => {
     await discover();
     assert.ok(logs.some((l) => l.includes('GetSiteList request')));
     assert.deepEqual(logs.filter((l) => l.includes('424242')), []);
+  });
+});
+
+/** Start the way Homebridge does, then let the pending requests finish. */
+const settle = async () => {
+  for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r));
+};
+const launch = async () => {
+  hb.signalFinished();
+  await settle();
+};
+const names = () => platform.accessories.map((a) => a.displayName);
+const logged = (text: string) => logs.filter((l) => l.includes(text));
+const restart = (config = {}) => {
+  const cached = platform.accessories as PlatformAccessory<AccessoryContext>[];
+  platform = makePlatform(config);
+  cached.forEach((a) => platform.configureAccessory(a));
+};
+const relay = (name: string, fn: string) =>
+  MSP.replace('<Name>Waterfall</Name>', `<Name>${name}</Name><Function>${fn}</Function>`);
+
+describe('fire features (#31)', () => {
+  it('leaves out a fire pit and says why', async () => {
+    cloud.msp = relay('Patio', 'RLY_FIREPIT');
+    await discover();
+    assert.ok(!names().includes('Patio'));
+    assert.match(logged('"Patio"').join(), /Equipment ID 5.*by its type.*Show Fire Features/);
+  });
+
+  for (const [name, hidden] of [
+    ['Fire Bowl', true], ['FirePit', true], ['Tiki torches', true], ['Fire_2', true],
+    ['Firefly Lights', false], ['Waterfall', false],
+  ] as const) {
+    it(`${hidden ? 'leaves out' : 'keeps'} an accessory relay named ${name}`, async () => {
+      cloud.msp = relay(name, 'RLY_ACCESSORY');
+      await discover();
+      assert.equal(names().includes(name), !hidden);
+    });
+  }
+
+  it('covers pumps too', async () => {
+    cloud.msp = MSP.replace('<Relay>', '<Pump><System-Id>8</System-Id><Name>Fire Bowl Pump</Name></Pump><Relay>');
+    await discover();
+    assert.ok(!names().includes('Fire Bowl Pump'));
+  });
+
+  const offOnly = async (name: string) => {
+    cloud.state.relay = 1;
+    await poll();
+    await write(name, 'Switch', 'On', false);
+    assert.deepEqual(cloud.sent.map((c) => c.params.IsOn), ['0']);
+    cloud.state.relay = 0;
+    await poll();
+    await assert.rejects(write(name, 'Switch', 'On', true));
+    assert.equal(cloud.sent.length, 1);
+    assert.equal(await read(name, 'Switch', 'On'), false);
+  };
+
+  it('can show one that only turns off', async () => {
+    cloud.msp = relay('Patio', 'RLY_FIREPIT');
+    platform = makePlatform({ showFireFeatures: true });
+    await discover();
+    await offOnly('Patio');
+  });
+
+  it('keeps a tile someone already has, as off-only', async () => {
+    await discover();
+    const before = platform.accessories.find((a) => a.displayName === 'Waterfall')!.UUID;
+    cloud.msp = MSP.replace('</Name></Relay>', '</Name><Function>RLY_FIREPIT</Function></Relay>');
+    restart();
+    await discover();
+    assert.equal(platform.accessories.find((a) => a.displayName === 'Waterfall')?.UUID, before);
+    await offOnly('Waterfall');
+  });
+
+  it('can release a misleading name, never a fire pit', async () => {
+    for (const [fn, shown] of [['RLY_ACCESSORY', true], ['RLY_FIREPIT', false]] as const) {
+      hb = new HomebridgeAPI();
+      cloud.msp = relay('Fire Truck Slide', fn);
+      platform = makePlatform({ notFireEquipmentIds: [5] });
+      await discover();
+      assert.equal(names().includes('Fire Truck Slide'), shown);
+    }
+    assert.equal(cloud.sent.length, 0);
+  });
+});
+
+describe('controller limits (#32)', () => {
+  const heater = (min: unknown, max: unknown, type = 'BOW_POOL') =>
+    MSP.replace('<Name>Pool</Name>', `<Name>Pool</Name><Type>${type}</Type>`).replace(
+      '<System-Id>3</System-Id>',
+      `<System-Id>3</System-Id><Operation><Heater-Equipment/></Operation><Min-Settable-Water-Temp>${min}</Min-Settable-Water-Temp><Max-Settable-Water-Temp>${max}</Max-Settable-Water-Temp>`,
+    );
+  const target = () => characteristic('Pool Heater', 'Thermostat', 'TargetTemperature');
+  const temps = () => cloud.sent.filter((c) => c.name === 'SetUIHeaterCmd').map((c) => +c.params.Temp);
+  const setC = async (c: number) => {
+    await (platform as any).handlers
+      .get(platform.accessories.find((a) => a.displayName === 'Pool Heater')!.UUID)
+      .handleTargetTempSet(c);
+  };
+
+  it('never sends a temperature outside them', async () => {
+    cloud.msp = heater(60, 85);
+    await discover();
+    for (let c = 0; c <= 45; c += 0.5) await setC(c);
+    assert.equal(Math.min(...temps()), 60);
+    assert.equal(Math.max(...temps()), 85);
+    assert.deepEqual([target().props.minValue, target().props.maxValue], [15.5, 29.5]);
+  });
+
+  for (const [config, type, min, max, expected] of [
+    [{}, 'BOW_POOL', 50, 120, 104],
+    [{ maxPoolTemperature: 88 }, 'BOW_POOL', 50, 104, 88],
+    [{ maxPoolTemperature: 99 }, 'BOW_POOL', 50, 90, 90],
+    [{ maxPoolTemperature: 30, temperatureUnits: 'C' }, 'BOW_POOL', 50, 104, 86],
+    [{ maxPoolTemperature: 88 }, 'BOW_SPA', 50, 104, 104],
+    [{ maxSpaTemperature: 100 }, 'BOW_SPA', 50, 104, 100],
+    [{ maxPoolTemperature: 30 }, 'BOW_POOL', 50, 104, 104],
+  ] as const) {
+    it(`caps a ${type} at ${expected} with ${min}-${max} and ${JSON.stringify(config)}`, async () => {
+      cloud.msp = heater(min, max, type);
+      platform = makePlatform(config);
+      await discover();
+      await setC(45);
+      assert.deepEqual(temps(), [expected]);
+    });
+  }
+
+  for (const [min, max] of [['', ''], ['x', 'y'], [90, 60], [10, 40]]) {
+    it(`keeps 50-104 when the controller says "${min}"-"${max}"`, async () => {
+      cloud.msp = heater(min, max);
+      await discover();
+      await setC(0);
+      await setC(45);
+      assert.deepEqual(temps(), [50, 104]);
+      assert.equal(logged('no usable limits for Pool Heater').length, 1);
+    });
+  }
+
+  it('lowers a setpoint above the limit before turning the heater on', async () => {
+    platform = makePlatform({ maxPoolTemperature: 85 });
+    cloud.state.setpoint = 95;
+    await discover();
+    await write('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 1);
+    assert.deepEqual(
+      cloud.sent.map((c) => c.params.Temp ?? c.params.Enabled),
+      ['85', 'True'],
+    );
+  });
+
+  it('narrows a restored tile without HomeKit warnings', async () => {
+    cloud.state.setpoint = 104;
+    await discover();
+    const warnings: string[] = [];
+    platform.accessories.forEach((a) =>
+      (a as any)._associatedHAPAccessory.on('characteristic-warning', (w: any) => warnings.push(w.message)),
+    );
+    cloud.msp = heater(60, 85);
+    restart();
+    await discover();
+    assert.equal(await read('Pool Heater', 'Thermostat', 'TargetTemperature'), 29.5);
+    assert.deepEqual(warnings, []);
+  });
+
+  for (const [last, sent] of [[100, '90'], [10, '30'], [45, '45']] as const) {
+    it(`turns on a 30-90% pump that last ran at ${last} at ${sent}`, async () => {
+      cloud.msp = MSP.replace('</Filter>', '<Min-Pump-Speed>30</Min-Pump-Speed><Max-Pump-Speed>90</Max-Pump-Speed></Filter>');
+      cloud.state.lastSpeed = last;
+      await discover();
+      await write('Filter Pump', 'Switch', 'On', true);
+      assert.deepEqual(cloud.sent.map((c) => c.params.IsOn), [sent]);
+    });
+  }
+});
+
+describe('plain messages (#34)', () => {
+  it('starts, polls and sums up what it added', async () => {
+    await launch();
+    assert.equal(logged('6 tiles in Apple Home').length, 1);
+    const before = cloud.reads.length;
+    mock.timers.tick(30_000);
+    await settle();
+    assert.deepEqual(cloud.reads.slice(before), ['GetTelemetryData']);
+    assert.deepEqual(logs.filter((l) => /^(info|warn|error).*(BoW|MspSystemID|telemetry)/i.test(l)), []);
+  });
+
+  it('names equipment it cannot control yet', async () => {
+    cloud.msp = MSP.replace('</Backyard>', '<Relay><System-Id>20</System-Id><Name>Yard Lamp</Name></Relay></Backyard>');
+    await launch();
+    assert.equal(logged('not supported yet: Yard Lamp').length, 1);
+  });
+
+  it('points at the password only when Hayward rejects the login', async () => {
+    for (const [loginStatus, loginError, about] of [
+      [401, null, /Hayward rejected the login.*email and password/],
+      [403, null, /refused the request \(HTTP 403\)/],
+      [503, null, /has a problem \(HTTP 503\)/],
+      [200, 'ECONNABORTED', /did not answer in time/],
+      [200, 'EAI_AGAIN', /internet connection/],
+    ] as const) {
+      hb = new HomebridgeAPI();
+      logs = [];
+      Object.assign(cloud, { loginStatus, loginError });
+      // Shown even to people who turned the log off.
+      platform = makePlatform({ disableLogs: true });
+      await launch();
+      assert.equal(logs.length, 1);
+      assert.match(logs[0], about);
+      assert.equal(logs[0].includes('password'), loginStatus === 401);
+      hb.signalShutdown();
+    }
+  });
+
+  it('says when the settings are empty, even with logs off', () => {
+    makePlatform({ disableLogs: true, password: '' });
+    assert.match(logs.join(), /enter your OmniLogic email and password/);
+  });
+
+  it('says when the account has no controller', async () => {
+    cloud.faults = [{ status: 200, data: '<Response><Parameters/></Response>' }];
+    await launch();
+    assert.match(logs.join(), /has no pool controller/);
+  });
+
+  it('passes on why the controller refused, without private details', async () => {
+    await discover();
+    cloud.setReply = status(5, 'Pump is locked by me@example.com on site 1234567');
+    await assert.rejects(write('Filter Pump', 'Switch', 'On', true));
+    const [line] = logged('Filter Pump failed');
+    assert.match(line, /status 5: Pump is locked by/);
+    assert.doesNotMatch(line, /example\.com|1234567/);
+  });
+
+  for (const code of [401, 403]) {
+    it(`signs in again after HTTP ${code} and finishes the command`, async () => {
+      await discover();
+      cloud.faults = [{ status: code, data: '' }];
+      await write('Waterfall', 'Switch', 'On', true);
+      assert.equal(cloud.sent.length, 1);
+    });
+  }
+
+  for (const code of [429, 503]) {
+    it(`reports HTTP ${code} without claiming success`, async () => {
+      await discover();
+      cloud.faults = [{ status: code, data: '<html>busy</html>' }];
+      await assert.rejects(write('Waterfall', 'Switch', 'On', true));
+      assert.equal(await read('Waterfall', 'Switch', 'On'), false);
+      assert.equal(logged(`HTTP ${code}`).length > 0, true);
+    });
+  }
+});
+
+describe('private details stay out of the log (#30)', () => {
+  const secrets = ['SECRETTOKEN', 'me@example.com', 'hunter2pw', '424242', '7654321', '12 Elm Street', '555-0100', 'Smith Residence'];
+  const shapes: [string, (s: string) => string][] = [
+    ['parameter', (s) => `<Response><Parameters><Parameter name="Owner">${s}</Parameter></Parameters></Response>`],
+    ['single quotes', (s) => `<Response><Parameter name='Token'>${s}</Parameter></Response>`],
+    ['CDATA', (s) => `<Response><Parameter name="Owner"><![CDATA[${s}]]></Parameter></Response>`],
+    ['escaped', (s) => `<Response><Parameter name="D">&lt;Site&gt;&lt;Address&gt;${s}&lt;/Address&gt;&lt;/Site&gt;</Parameter></Response>`],
+    ['attribute', (s) => `<Response><Site address="${s}" Type="${s}"/></Response>`],
+    ['known field', (s) => `<Response><Type>${s}</Type><Status>${s}</Status></Response>`],
+    ['JSON', (s) => JSON.stringify({ token: s })],
+    ['truncated', (s) => `<Response><Parameters><Parameter name="Owner">${s}`],
+    ['HTML', (s) => `<html><body>${s}</body></html>`],
+    ['plain text', (s) => s],
+  ];
+  for (const [shape, wrap] of shapes) {
+    for (const code of [200, 500]) {
+      it(`hides them in a ${shape} reply with HTTP ${code}`, async () => {
+        cloud.token = 'SECRETTOKEN';
+        platform = makePlatform({ debug: true, password: 'hunter2pw' });
+        await discover();
+        for (const s of secrets) {
+          cloud.faults = [{ status: code, data: wrap(s) }];
+          await write('Waterfall', 'Switch', 'On', true).catch(() => undefined);
+          cloud.faults = [{ status: code, data: wrap(s) }];
+          await discover().catch(() => undefined);
+        }
+        const text = logs.join('\n');
+        for (const s of secrets) assert.ok(!text.includes(s), `${s} was logged`);
+      });
+    }
+  }
+
+  it('does not log the site name or controller ID', async () => {
+    await launch();
+    assert.deepEqual(logged('Home"'), []);
+    assert.deepEqual(logs.filter((l) => /\b9\b/.test(l)), []);
+  });
+
+  it('keeps what is needed to fix problems', () => {
+    const out = describeXml(
+      '<R><Relay systemId="5" relayState="1" newField="abc"/><Type>COLOR_LOGIC_UCL</Type><Parameter name="Status" dataType="int">6</Parameter></R>',
+    );
+    assert.match(out, /Relay systemId=5 relayState=1 newField=\(hidden\)/);
+    assert.match(out, /Type: COLOR_LOGIC_UCL/);
+    assert.match(out, /Parameter name=Status: 6/);
+  });
+
+  it('describes a 1 MB reply in under a second', () => {
+    const big = `<R>${'<Relay systemId="5" relayState="1"/>'.repeat(29_000)}</R>`;
+    assert.ok(big.length > 1_000_000);
+    const start = performance.now();
+    describeXml(big);
+    assert.ok(performance.now() - start < 1000);
+  });
+});
+
+describe('public text', () => {
+  const readme = readFileSync('README.md', 'utf8');
+  it('makes no claim the project cannot back up', () => {
+    for (const file of ['README.md', 'config.schema.json', '.github/ISSUE_TEMPLATE/bug_report.yml']) {
+      assert.doesNotMatch(
+        readFileSync(file, 'utf8'),
+        /homebridge-verified|unmaintained|safe to (share|use)/i,
+        file,
+      );
+    }
+  });
+
+  it('lists every setting in the README', () => {
+    const schema = JSON.parse(readFileSync('config.schema.json', 'utf8'));
+    for (const key of Object.keys(schema.schema.properties)) {
+      if (key !== 'name') assert.ok(readme.includes(`| \`${key}\` |`), key);
+    }
   });
 });

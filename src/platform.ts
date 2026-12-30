@@ -21,6 +21,9 @@ import { LightAccessory } from './accessories/light-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
+import { SignInError } from './errors';
+import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
+import { BodyOfWater, EquipmentRef } from './xml-utils';
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -41,9 +44,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private shuttingDown = false;
   private telemetryFailing = false;
   private hiddenIds: Set<number>;
+  private notFireIds: Set<number>;
 
   constructor(
-    realLog: Logger,
+    private readonly realLog: Logger,
     config: OmniLogicPlatformConfig,
     public readonly hbApi: API,
   ) {
@@ -52,10 +56,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.config = config;
     this.log = makeLogger(realLog, !!config?.disableLogs);
     this.hiddenIds = new Set(config?.hideEquipmentIds ?? []);
+    this.notFireIds = new Set(config?.notFireEquipmentIds ?? []);
 
     if (!config?.username || !config?.password) {
-      this.log.error(
-        'OmniLogic: username and password are required in config.json. Plugin disabled.',
+      realLog.error(
+        'OmniLogic: enter your OmniLogic email and password in the plugin settings, then restart Homebridge. Nothing works until then.',
       );
       this.api = new OmniLogicApi('', '', this.log);
       return;
@@ -106,14 +111,14 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       if (!this.telemetryFailing) {
         this.telemetryFailing = true;
         this.log.warn(
-          `OmniLogic: telemetry update failed (${err.message}). HomeKit shows the last known state until it recovers.`,
+          `OmniLogic: could not get the latest pool status. ${err.message} Apple Home shows the last known state until it recovers.`,
         );
       }
       throw err;
     }
     if (this.telemetryFailing) {
       this.telemetryFailing = false;
-      this.log.info('OmniLogic: telemetry updates recovered.');
+      this.log.info('OmniLogic: pool status is up to date again.');
     }
     this.broadcast(snap);
   }
@@ -124,7 +129,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       try {
         handler.onTelemetry(snap);
       } catch (err: any) {
-        this.log.error('OmniLogic: telemetry handler failed:', err.message);
+        this.log.error('OmniLogic: could not update a tile:', err.message);
       }
     }
   }
@@ -145,10 +150,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         if (this.shuttingDown) return;
         const delay = Math.min(5_000 * 2 ** attempt, 300_000);
         attempt += 1;
-        this.log.error(
-          `OmniLogic discovery failed (${err.message}). Retrying in ${Math.round(
+        // Sign-in problems need the owner, so they show even with logs off.
+        const log = err instanceof SignInError ? this.realLog : this.log;
+        log.error(
+          `OmniLogic: could not load your pool. ${err.message} Trying again in ${Math.round(
             delay / 1000,
-          )}s.`,
+          )} seconds.`,
         );
         setTimeout(run, delay);
       }
@@ -159,9 +166,6 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private async discover(): Promise<void> {
     const site = await this.api.getSiteList();
     this.mspSystemId = site.mspSystemId;
-    this.log.info(
-      `OmniLogic: found site "${site.backyardName}" (MspSystemID=${site.mspSystemId}).`,
-    );
     const topology = await this.api.getMspConfig(site.mspSystemId);
     this.topology = topology;
     this.logEquipmentInventory(topology);
@@ -169,11 +173,12 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     try {
       this.latestTelemetry = await this.api.getTelemetry(site.mspSystemId);
     } catch (err: any) {
-      this.log.warn('OmniLogic: initial telemetry fetch failed:', err.message);
+      this.log.warn(`OmniLogic: could not get the first pool status. ${err.message}`);
     }
 
     const desired = this.buildDesiredAccessories(topology);
     this.syncAccessories(desired);
+    this.logSummary(desired, topology);
     this.startPolling();
   }
 
@@ -183,10 +188,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
    */
   private logEquipmentInventory(topology: BackyardTopology): void {
     this.log.info(
-      `OmniLogic: discovered ${topology.bows.length} body(s) of water:`,
+      'OmniLogic: found this equipment:',
     );
     for (const bow of topology.bows) {
-      this.log.info(`  ${bow.name} (BoW id=${bow.systemId}):`);
+      this.log.info(`  ${bow.name} (Equipment ID ${bow.systemId}):`);
       for (const [kind, list] of [
         ['Heater', bow.heaters],
         ['Filter', bow.filters],
@@ -196,7 +201,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         ['Relay', bow.relays],
       ] as const) {
         for (const e of list) {
-          this.log.info(`    ${kind} "${e.name}" id=${e.systemId}`);
+          this.log.info(`    ${kind} "${e.name}" (Equipment ID ${e.systemId})`);
         }
       }
       for (const l of bow.lights) {
@@ -209,6 +214,76 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         );
       }
     }
+  }
+
+  private logSummary(desired: AccessoryContext[], topology: BackyardTopology): void {
+    const counts = new Map<string, number>();
+    for (const { kind } of desired) {
+      const label = kind === 'temperature' ? 'water temperature' : kind;
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    const list = [...counts].map(([label, n]) => `${label} ${n}`).join(', ');
+    this.log.info(`OmniLogic: ${desired.length} tiles in Apple Home (${list || 'none'}).`);
+    if (topology.unsupported.length) {
+      this.log.info(
+        `OmniLogic: found but not supported yet: ${topology.unsupported.join(', ')}.`,
+      );
+    }
+  }
+
+  /** What to send a heater: inside the controller's limits and the owner's. */
+  private heaterLimits(heater: EquipmentRef, bow: BodyOfWater) {
+    const label = `${bow.name} Heater`;
+    const outer = { min: F_MIN, max: F_MAX };
+    const range = usableRange(heater.min, heater.max, outer);
+    if (!range) this.logNoLimits(label, `${F_MIN}-${F_MAX}°F`);
+    const { min, max } = range ?? outer;
+    const isSpa = bow.type === 'BOW_SPA';
+    const setting = isSpa
+      ? this.config.maxSpaTemperature
+      : this.config.maxPoolTemperature;
+    if (setting === undefined || setting === null) return { min, max };
+    const ownerF =
+      this.config.temperatureUnits === 'C' ? (setting * 9) / 5 + 32 : setting;
+    if (!(ownerF >= min)) {
+      this.log.warn(
+        `OmniLogic: ignoring the maximum ${isSpa ? 'spa' : 'pool'} temperature of ${setting}, because it is below the lowest this heater accepts. Check it matches your Temperature Units setting.`,
+      );
+      return { min, max };
+    }
+    return { min, max: Math.min(max, Math.floor(ownerF)) };
+  }
+
+  private pumpLimits(pump: EquipmentRef) {
+    const range = usableRange(pump.min, pump.max, { min: 1, max: 100 });
+    if (!range) this.logNoLimits(pump.name, 'up to 100% speed');
+    return range ?? {};
+  }
+
+  private logNoLimits(name: string, used: string): void {
+    this.log.info(
+      `OmniLogic: the controller gave no usable limits for ${name}, so it accepts ${used}.`,
+    );
+  }
+
+  /** Leave out things that control a flame unless asked for. */
+  private allowFire(e: EquipmentRef, ctx: AccessoryContext): boolean {
+    const reason = fireReason(e, this.notFireIds);
+    if (!reason) return true;
+    ctx.fire = true;
+    // Removing a tile someone already has would break their automations.
+    const known = this.accessories.some((a) => a.UUID === this.uuidFor(ctx));
+    const shown = known || !!this.config.showFireFeatures;
+    this.log.warn(
+      `OmniLogic: "${e.name}" (Equipment ID ${e.systemId}) looks like a fire feature by its ${reason}, so ` +
+        (shown
+          ? 'Apple Home can turn it off but not on.'
+          : 'it is not in Apple Home. To add an off-only tile, turn on Show Fire Features.') +
+        (reason === 'name'
+          ? ' If it is not a fire feature, add its ID to Not a Fire Feature.'
+          : ''),
+    );
+    return shown;
   }
 
   private buildDesiredAccessories(
@@ -229,6 +304,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             equipmentId: h.systemId,
             bowName: bow.name,
             name: `${bow.name} Heater`,
+            ...this.heaterLimits(h, bow),
           });
         }
       }
@@ -255,17 +331,20 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             equipmentId: f.systemId,
             bowName: bow.name,
             name: f.name || `${bow.name} Pump`,
+            ...this.pumpLimits(f),
           });
         }
         for (const p of bow.pumps.filter((e) => keep(e.systemId))) {
-          result.push({
+          const ctx: AccessoryContext = {
             kind: 'pump',
             mspSystemId: topology.mspSystemId,
             bowId: bow.systemId,
             equipmentId: p.systemId,
             bowName: bow.name,
             name: p.name || `${bow.name} Pump`,
-          });
+            ...this.pumpLimits(p),
+          };
+          if (this.allowFire(p, ctx)) result.push(ctx);
         }
       }
       if (cfg.exposeChlorinator !== false) {
@@ -282,14 +361,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       }
       if (cfg.exposeRelays !== false) {
         for (const r of bow.relays.filter((e) => keep(e.systemId))) {
-          result.push({
+          const ctx: AccessoryContext = {
             kind: 'relay',
             mspSystemId: topology.mspSystemId,
             bowId: bow.systemId,
             equipmentId: r.systemId,
             bowName: bow.name,
             name: r.name || `${bow.name} Relay`,
-          });
+          };
+          if (this.allowFire(r, ctx)) result.push(ctx);
         }
       }
       const sensors = cfg.waterTemperatureSensors ?? 'all';

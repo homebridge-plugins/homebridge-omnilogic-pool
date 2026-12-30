@@ -5,8 +5,6 @@ import { XMLParser } from 'fast-xml-parser';
  * I/O and class state so they're cheap to test in isolation.
  */
 
-const SECRET_PARAM_NAMES = ['Password', 'Token', 'UserID'] as const;
-
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: '@_',
@@ -65,28 +63,6 @@ export function buildRequestXml(
     `<Parameters>${paramXml}</Parameters>` +
     '</Request>'
   );
-}
-
-/**
- * Mask `Password`, `Token` and `UserID` parameter values, plus bare
- * `<Token>` / `<UserID>` elements, in any XML before it is logged or
- * included in error messages.
- */
-export function redactXml(xml: string): string {
-  if (!xml) return xml;
-  let out = xml;
-  for (const name of SECRET_PARAM_NAMES) {
-    const re = new RegExp(
-      `(<Parameter\\b(?:(?!>)[\\s\\S])*?\\bname="${name}"(?:(?!>)[\\s\\S])*?>)([^<]*)(</Parameter>)`,
-      'gi',
-    );
-    out = out.replace(re, '$1***REDACTED***$3');
-  }
-  out = out.replace(
-    /<(Token|UserID|UserId)>[^<]*<\/\1>/gi,
-    '<$1>***REDACTED***</$1>',
-  );
-  return out;
 }
 
 export function parseXml(xml: string): any {
@@ -186,6 +162,11 @@ export interface BodyOfWater {
 export interface EquipmentRef {
   systemId: number;
   name: string;
+  /** What a relay or pump drives, such as RLY_WATERFALL. */
+  function?: string;
+  /** The controller's own limits: °F for heaters, percent for pumps. */
+  min?: number;
+  max?: number;
 }
 
 export interface LightRef extends EquipmentRef {
@@ -198,6 +179,8 @@ export interface BackyardTopology {
   mspSystemId: number;
   backyardName: string;
   bows: BodyOfWater[];
+  /** Equipment found that this plugin can't control yet. */
+  unsupported: string[];
 }
 
 export function buildTopology(
@@ -216,15 +199,44 @@ export function buildTopology(
     systemId: readSystemId(bow),
     name: String(deepFind(bow, 'Name') ?? 'Body of Water'),
     type: String(deepFind(bow, 'Type') ?? 'BOW_POOL'),
-    heaters: collectEquipment(bow, ['Heater']),
-    filters: collectEquipment(bow, ['Filter']),
-    pumps: collectEquipment(bow, ['Pump']),
+    heaters: collectEquipment(bow, ['Heater'], (n) => ({
+      min: readNumber(n, 'Min-Settable-Water-Temp'),
+      max: readNumber(n, 'Max-Settable-Water-Temp'),
+    })),
+    filters: collectEquipment(bow, ['Filter'], pumpDetails),
+    pumps: collectEquipment(bow, ['Pump'], pumpDetails),
     lights: collectLights(bow),
     chlorinators: collectEquipment(bow, ['Chlorinator']),
-    relays: collectEquipment(bow, ['Relay']),
+    relays: collectEquipment(bow, ['Relay'], functionOf),
   }));
 
-  return { mspSystemId, backyardName, bows };
+  // Direct children only: anything deeper belongs to a pool or spa.
+  const unsupported = ['Relay', 'ColorLogic-Light', 'Light'].flatMap((tag) =>
+    [backyard?.[tag] ?? []]
+      .flat()
+      .map((n: any) => String(deepFind(n, 'Name') ?? tag)),
+  );
+
+  return { mspSystemId, backyardName, bows, unsupported };
+}
+
+function functionOf(node: any): { function?: string } {
+  const value = deepFind(node, 'Function');
+  return value === undefined ? {} : { function: String(value) };
+}
+
+function pumpDetails(node: any): Partial<EquipmentRef> {
+  return {
+    ...functionOf(node),
+    min: readNumber(node, 'Min-Pump-Speed'),
+    max: readNumber(node, 'Max-Pump-Speed'),
+  };
+}
+
+function readNumber(node: any, key: string): number | undefined {
+  const value = deepFind(node, key);
+  const n = value === '' || value == null ? NaN : Number(value);
+  return Number.isFinite(n) ? n : undefined;
 }
 
 function collectLights(bow: any): LightRef[] {
