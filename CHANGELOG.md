@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   100%, even when it was already running slower.
 - **A command counts as done only when Hayward confirms it.** An error page
   used to count as success, so a heater could show "off" while still running.
+- Updated the XML parser (fast-xml-parser 5), clearing the remaining security
+  advisory in what gets installed. (#22)
 - Water features driven by a valve should no longer always show as off.
 
 ## [1.1.0] - 2026-12-30
