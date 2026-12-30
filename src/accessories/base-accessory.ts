@@ -2,6 +2,7 @@ import { PlatformAccessory, Service } from 'homebridge';
 import { OmniLogicPlatform } from '../platform';
 import { AccessoryContext } from '../types';
 import { TelemetrySnapshot } from '../omnilogic-api';
+import { OptimisticValue } from './optimistic-value';
 
 export abstract class BaseAccessory {
   protected readonly ctx: AccessoryContext;
@@ -12,10 +13,18 @@ export abstract class BaseAccessory {
     protected readonly accessory: PlatformAccessory<AccessoryContext>,
   ) {
     this.ctx = accessory.context;
+  }
+
+  /**
+   * Must be called once after construction. This can't happen in the
+   * constructor: subclass fields are (re)initialized after `super()` returns,
+   * which would wipe whatever setup() had just assigned.
+   */
+  init(): void {
     this.setInformation();
     this.setup();
-    if (platform.latestTelemetry) {
-      this.onTelemetry(platform.latestTelemetry);
+    if (this.platform.latestTelemetry) {
+      this.onTelemetry(this.platform.latestTelemetry);
     }
   }
 
@@ -73,21 +82,27 @@ export abstract class BaseAccessory {
 
   /**
    * Standard wrapper for a HomeKit SET handler: serialize via the
-   * per-accessory mutex, log+rethrow on failure, refresh telemetry on
-   * success.
+   * per-accessory mutex, log+rethrow on failure (putting the last reported
+   * state back in HomeKit), refresh telemetry on success.
    */
-  protected runApiSet(label: string, fn: () => Promise<void>): Promise<void> {
-    return this.runSet(async () => {
-      try {
-        await fn();
-        this.requestPostSetRefresh();
-      } catch (err: any) {
-        this.platform.log.error(`${label} failed:`, err.message);
-        throw err;
-      }
-    });
+  protected async runApiSet<T>(
+    label: string,
+    target: OptimisticValue<T>,
+    value: T,
+    fn: () => Promise<void>,
+  ): Promise<void> {
+    try {
+      await target.set(value, () => this.runSet(fn));
+      this.requestPostSetRefresh();
+    } catch (err: any) {
+      this.platform.log.error(`${label} failed:`, err.message);
+      this.publish();
+      throw err;
+    }
   }
 
-  abstract setup(): void;
+  protected abstract setup(): void;
+  /** Push the current values to HomeKit. */
+  protected abstract publish(): void;
   abstract onTelemetry(snap: TelemetrySnapshot): void;
 }

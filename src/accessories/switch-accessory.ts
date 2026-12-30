@@ -1,5 +1,6 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
+import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 
 /**
@@ -7,9 +8,9 @@ import { TelemetrySnapshot } from '../omnilogic-api';
  */
 export class SwitchAccessory extends BaseAccessory {
   private service!: Service;
-  private isOn = false;
+  private readonly on = new OptimisticValue(false);
 
-  setup(): void {
+  protected setup(): void {
     // If this accessory was previously a variable-speed Fan (beta-5 and
     // earlier), strip the orphaned Fan service so HomeKit shows just the
     // Switch.
@@ -23,7 +24,7 @@ export class SwitchAccessory extends BaseAccessory {
     );
     this.service
       .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(() => this.isOn)
+      .onGet(() => this.on.value)
       .onSet(this.handleOnSet.bind(this));
   }
 
@@ -45,19 +46,27 @@ export class SwitchAccessory extends BaseAccessory {
       enableStr === 'yes' ||
       enableStr === 'true' ||
       enableStr === 'on';
-    this.isOn = on;
-    this.service.updateCharacteristic(this.platform.Characteristic.On, on);
+    this.on.report(on);
+    this.publish();
+  }
+
+  protected publish(): void {
+    this.service.updateCharacteristic(
+      this.platform.Characteristic.On,
+      this.on.value,
+    );
   }
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    this.isOn = on;
-    await this.runApiSet(`${this.ctx.name} set`, () =>
+    // For pumps the value is a speed percentage; relays are plain 1/0.
+    const onValue = this.ctx.kind === 'relay' ? 1 : 100;
+    await this.runApiSet(`${this.ctx.name} set`, this.on, on, () =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
         this.ctx.bowId,
         this.ctx.equipmentId,
-        on,
+        on ? onValue : 0,
       ),
     );
   }

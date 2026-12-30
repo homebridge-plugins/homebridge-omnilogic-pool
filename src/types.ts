@@ -22,4 +22,6 @@ export interface AccessoryContext {
   equipmentId: number;
   bowName: string;
   name: string;
+  /** Last real temperature reading, kept across restarts. */
+  lastTempC?: number;
 }

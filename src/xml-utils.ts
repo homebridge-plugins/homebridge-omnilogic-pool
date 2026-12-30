@@ -5,7 +5,7 @@ import { XMLParser } from 'fast-xml-parser';
  * I/O and class state so they're cheap to test in isolation.
  */
 
-const SECRET_PARAM_NAMES = ['Password', 'Token'] as const;
+const SECRET_PARAM_NAMES = ['Password', 'Token', 'UserID'] as const;
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -68,7 +68,7 @@ export function buildRequestXml(
 }
 
 /**
- * Mask `Password` and `Token` parameter values, plus bare
+ * Mask `Password`, `Token` and `UserID` parameter values, plus bare
  * `<Token>` / `<UserID>` elements, in any XML before it is logged or
  * included in error messages.
  */

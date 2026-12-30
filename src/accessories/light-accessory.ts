@@ -1,17 +1,24 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
+import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 
+/** lightState values that mean dark: off, powering off, cooldown. */
+const OFF_STATES = new Set([0, 1, 7]);
+
 /**
- * ColorLogic light. Modeled as a Lightbulb with on/off. "Off" sends show 0,
- * "on" restores the last-known show (default Voodoo Lounge / 1).
+ * ColorLogic light, modeled as a Lightbulb with on/off.
+ *
+ * Power goes through the equipment command, not the light-show command:
+ * show 0 is a real show (Voodoo Lounge), so it can't be used as "off".
+ * Turning on without naming a show leaves the choice to the controller,
+ * which keeps the last one.
  */
 export class LightAccessory extends BaseAccessory {
   private service!: Service;
-  private isOn = false;
-  private lastShow = 1;
+  private readonly on = new OptimisticValue(false);
 
-  setup(): void {
+  protected setup(): void {
     this.service = this.getOrAddService(this.platform.Service.Lightbulb);
     this.service.setCharacteristic(
       this.platform.Characteristic.Name,
@@ -19,33 +26,35 @@ export class LightAccessory extends BaseAccessory {
     );
     this.service
       .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(() => this.isOn)
+      .onGet(() => this.on.value)
       .onSet(this.handleOnSet.bind(this));
   }
 
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
-    if (!node) return;
-    const state =
-      Number(node['@_lightState']) ||
-      Number(node['@_state']) ||
-      Number(node['@_speed']);
-    const show = Number(node['@_currentShow']);
-    if (Number.isFinite(show) && show > 0) this.lastShow = show;
-    const on = state > 0 || (Number.isFinite(show) && show > 0);
-    this.isOn = on;
-    this.service.updateCharacteristic(this.platform.Characteristic.On, on);
+    // currentShow, speed and brightness keep their values while the light is
+    // off, so only the power state says whether it is on.
+    const state = Number(node?.['@_lightState'] ?? node?.['@_state']);
+    if (!Number.isFinite(state)) return;
+    this.on.report(!OFF_STATES.has(state));
+    this.publish();
+  }
+
+  protected publish(): void {
+    this.service.updateCharacteristic(
+      this.platform.Characteristic.On,
+      this.on.value,
+    );
   }
 
   private async handleOnSet(value: CharacteristicValue): Promise<void> {
     const on = !!value;
-    this.isOn = on;
-    await this.runApiSet('Light set', () =>
-      this.platform.api.setLightShow(
+    await this.runApiSet(`${this.ctx.name} set`, this.on, on, () =>
+      this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
         this.ctx.bowId,
         this.ctx.equipmentId,
-        on ? this.lastShow : 0,
+        on ? 1 : 0,
       ),
     );
   }

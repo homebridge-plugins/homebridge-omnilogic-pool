@@ -1,5 +1,6 @@
 import { CharacteristicValue, Service } from 'homebridge';
 import { BaseAccessory } from './base-accessory';
+import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 
 const F_MIN = 50;
@@ -7,11 +8,10 @@ const F_MAX = 104;
 
 export class HeaterAccessory extends BaseAccessory {
   private service!: Service;
-  private currentTempC = 20;
-  private targetTempC = 26;
-  private enabled = false;
+  private readonly targetTempC = new OptimisticValue(26);
+  private readonly enabled = new OptimisticValue(false);
 
-  setup(): void {
+  protected setup(): void {
     this.service = this.getOrAddService(this.platform.Service.Thermostat);
     this.service.setCharacteristic(
       this.platform.Characteristic.Name,
@@ -27,7 +27,7 @@ export class HeaterAccessory extends BaseAccessory {
         ],
       })
       .onGet(() =>
-        this.enabled
+        this.enabled.value
           ? this.platform.Characteristic.TargetHeatingCoolingState.HEAT
           : this.platform.Characteristic.TargetHeatingCoolingState.OFF,
       )
@@ -47,12 +47,12 @@ export class HeaterAccessory extends BaseAccessory {
     this.service
       .getCharacteristic(this.platform.Characteristic.TargetTemperature)
       .setProps({ minValue: minC, maxValue: maxC, minStep: 0.5 })
-      .onGet(() => this.targetTempC)
+      .onGet(() => this.targetTempC.value)
       .onSet(this.handleTargetTempSet.bind(this));
 
     this.service
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
-      .onGet(() => this.currentTempC);
+      .onGet(() => this.accessory.context.lastTempC ?? 20);
 
     const wantsF = (this.platform.config.temperatureUnits ?? 'F') === 'F';
     this.service.setCharacteristic(
@@ -85,20 +85,28 @@ export class HeaterAccessory extends BaseAccessory {
       Number(node?.['@_heaterState']) === 1;
 
     if (Number.isFinite(reportedF) && reportedF > 0) {
-      this.currentTempC = this.fToC(reportedF);
-      this.service.updateCharacteristic(
-        this.platform.Characteristic.CurrentTemperature,
-        this.currentTempC,
-      );
+      this.accessory.context.lastTempC = this.fToC(reportedF);
     }
     if (Number.isFinite(setpointF) && setpointF > 0) {
-      this.targetTempC = this.fToC(setpointF);
+      this.targetTempC.report(this.fToC(setpointF));
+    }
+    if (node) this.enabled.report(enabled);
+    this.publish();
+  }
+
+  protected publish(): void {
+    const enabled = this.enabled.value;
+    const currentTempC = this.accessory.context.lastTempC;
+    if (currentTempC !== undefined) {
       this.service.updateCharacteristic(
-        this.platform.Characteristic.TargetTemperature,
-        this.targetTempC,
+        this.platform.Characteristic.CurrentTemperature,
+        currentTempC,
       );
     }
-    this.enabled = enabled;
+    this.service.updateCharacteristic(
+      this.platform.Characteristic.TargetTemperature,
+      this.targetTempC.value,
+    );
     this.service.updateCharacteristic(
       this.platform.Characteristic.CurrentHeatingCoolingState,
       enabled
@@ -116,8 +124,7 @@ export class HeaterAccessory extends BaseAccessory {
   private async handleTargetStateSet(value: CharacteristicValue): Promise<void> {
     const want =
       value === this.platform.Characteristic.TargetHeatingCoolingState.HEAT;
-    this.enabled = want;
-    await this.runApiSet('Heater enable', () =>
+    await this.runApiSet('Heater enable', this.enabled, want, () =>
       this.platform.api.setHeaterEnable(
         this.ctx.mspSystemId,
         this.ctx.bowId,
@@ -128,10 +135,10 @@ export class HeaterAccessory extends BaseAccessory {
   }
 
   private async handleTargetTempSet(value: CharacteristicValue): Promise<void> {
-    const tempC = Number(value);
-    this.targetTempC = tempC;
-    const tempF = this.cToF(tempC);
-    await this.runApiSet('Heater setpoint', () =>
+    const tempF = this.cToF(Number(value));
+    // Store it the way telemetry will report it back, so the two can match.
+    const tempC = this.fToC(tempF);
+    await this.runApiSet('Heater setpoint', this.targetTempC, tempC, () =>
       this.platform.api.setHeaterSetpoint(
         this.ctx.mspSystemId,
         this.ctx.bowId,

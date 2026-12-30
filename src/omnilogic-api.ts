@@ -157,7 +157,7 @@ export class OmniLogicApi {
     this.userId = userId ?? this.userId;
     this.tokenExpiresAt = Date.now() + TOKEN_TTL_MS;
     this.log.info(
-      `OmniLogic: ${source} succeeded (userId=${this.userId ?? '<missing>'}).`,
+      `OmniLogic: ${source} succeeded (userId ${this.userId ? 'present' : 'missing'}).`,
     );
 
     if (this.tokenStore) {
@@ -211,7 +211,13 @@ export class OmniLogicApi {
     if (!inner) {
       throw new Error('OmniLogic: unable to parse MSP config response.');
     }
-    return buildTopology(mspSystemId, inner);
+    const topology = buildTopology(mspSystemId, inner);
+    if (topology.bows.length === 0) {
+      // Accepting this would unregister every accessory, and with them the
+      // user's rooms, scenes and automations. Fail so discovery retries.
+      throw new Error('OmniLogic: MSP config contained no bodies of water.');
+    }
+    return topology;
   }
 
   async getTelemetry(mspSystemId: number): Promise<TelemetrySnapshot> {
@@ -223,6 +229,9 @@ export class OmniLogicApi {
       extractEmbeddedPayload(xml, ['STATUS', 'Status', 'Backyard']) ??
       parseXml(xml);
     const byId = collectTelemetryNodes(inner);
+    if (byId.size === 0) {
+      throw new Error('OmniLogic: telemetry response contained no equipment.');
+    }
     return { timestamp: Date.now(), byId, raw: inner };
   }
 
@@ -260,13 +269,13 @@ export class OmniLogicApi {
     mspSystemId: number,
     bowId: number,
     equipmentId: number,
-    on: boolean,
+    value: number,
   ): Promise<void> {
     await this.callMutation('SetUIEquipmentCmd', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
       { name: 'PoolID', dataType: 'int', value: bowId },
       { name: 'EquipmentID', dataType: 'int', value: equipmentId },
-      { name: 'IsOn', dataType: 'int', value: on ? 100 : 0 },
+      { name: 'IsOn', dataType: 'int', value },
       ...NO_SCHEDULE,
     ]);
   }
@@ -283,24 +292,6 @@ export class OmniLogicApi {
       { name: 'PoolID', dataType: 'int', value: bowId },
       { name: 'FilterID', dataType: 'int', value: filterId },
       { name: 'Speed', dataType: 'int', value: clamped },
-      ...NO_SCHEDULE,
-    ]);
-  }
-
-  async setLightShow(
-    mspSystemId: number,
-    bowId: number,
-    lightId: number,
-    show: number,
-  ): Promise<void> {
-    await this.callMutation('SetStandAloneLightShow', [
-      { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
-      { name: 'PoolID', dataType: 'int', value: bowId },
-      { name: 'LightID', dataType: 'int', value: lightId },
-      { name: 'Show', dataType: 'byte', value: show },
-      { name: 'Speed', dataType: 'byte', value: 4 },
-      { name: 'Brightness', dataType: 'byte', value: 4 },
-      { name: 'Reserved', dataType: 'byte', value: 0 },
       ...NO_SCHEDULE,
     ]);
   }

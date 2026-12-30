@@ -38,6 +38,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private refreshTimer: NodeJS.Timeout | null = null;
   private mspSystemId: number | null = null;
   private shuttingDown = false;
+  private telemetryFailing = false;
   private hiddenIds: Set<number>;
 
   constructor(
@@ -96,7 +97,23 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private async refreshTelemetry(): Promise<void> {
     if (this.mspSystemId == null) return;
-    const snap = await this.api.getTelemetry(this.mspSystemId);
+    let snap: TelemetrySnapshot;
+    try {
+      snap = await this.api.getTelemetry(this.mspSystemId);
+    } catch (err: any) {
+      // Say it once per outage, not on every poll.
+      if (!this.telemetryFailing) {
+        this.telemetryFailing = true;
+        this.log.warn(
+          `OmniLogic: telemetry update failed (${err.message}). HomeKit shows the last known state until it recovers.`,
+        );
+      }
+      throw err;
+    }
+    if (this.telemetryFailing) {
+      this.telemetryFailing = false;
+      this.log.info('OmniLogic: telemetry updates recovered.');
+    }
     this.broadcast(snap);
   }
 
@@ -106,7 +123,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       try {
         handler.onTelemetry(snap);
       } catch (err: any) {
-        this.log.debug('Telemetry handler threw:', err.message);
+        this.log.error('OmniLogic: telemetry handler failed:', err.message);
       }
     }
   }
@@ -286,7 +303,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     for (const [uuid, ctx] of desiredByUuid) {
       const existing = this.accessories.find((a) => a.UUID === uuid);
       if (existing) {
-        existing.context = ctx;
+        existing.context = {
+          ...ctx,
+          lastTempC: existing.context.lastTempC,
+        };
         existing.displayName = ctx.name;
         this.bindHandler(existing);
         this.hbApi.updatePlatformAccessories([existing]);
@@ -342,7 +362,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         handler = new TemperatureSensorAccessory(this, accessory);
         break;
     }
-    if (handler) this.handlers.set(accessory.UUID, handler);
+    if (handler) {
+      handler.init();
+      this.handlers.set(accessory.UUID, handler);
+    }
   }
 
   private startPolling(): void {
