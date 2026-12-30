@@ -446,8 +446,54 @@ describe('support report (#50)', () => {
     cloud.faults = Array.from({ length: 9 }, () => ({ status: 503, data: '' }));
     await poll().catch(() => undefined);
     assert.match(text(), /Problem: Hayward's service has a problem/);
+    const requests = () => text().match(/Last requests: .*/)![0];
+    const first = requests();
+    await poll().catch(() => undefined);
+    assert.equal(requests(), first);
+    mock.timers.setTime(Date.now() + 61 * 60_000);
+    await poll().catch(() => undefined);
+    assert.notEqual(requests(), first);
+    cloud.faults = [];
+    await poll();
+    assert.doesNotMatch(text(), /Problem/);
     // Only in the log when asked for.
     assert.equal(count('support report'), 0);
+  });
+
+  it('keeps a failing status in it at the start', async () => {
+    const report = () => savedReport(path.join(storage, 'persist')) as { report: string };
+    use();
+    const handle = cloud.handle.bind(cloud);
+    cloud.handle = (xml, headers) =>
+      xml.includes('GetTelemetryData') ? { status: 503, data: '' } : handle(xml, headers);
+    await discover();
+    assert.match(report().report, /Problem: Hayward's service[^]*no status/);
+    cloud.handle = handle;
+    await poll();
+    assert.doesNotMatch(report().report, /Problem/);
+    assert.match(report().report, /relayState=0/);
+  });
+
+  it('never quotes a reply that was cut off', async () => {
+    const cut = [
+      '<Response><Parameters><Parameter name="List"><Item><P name="Address">12 Secret Street</P><P name="x"',
+      '<STATUS><Backyard systemId="1234567" name="Smith home"',
+    ];
+    for (const data of cut) {
+      for (const run of [() => discover(), () => launch(), () => poll()]) {
+        forgetSession();
+        use();
+        if (run.toString().includes('poll')) await discover();
+        // Signing in doesn't count as one of these.
+        cloud.faults = Array.from({ length: 4 }, () => ({ status: 200, data }));
+        await run().catch(() => undefined);
+        cloud.faults = [];
+        const saved = savedReport(path.join(storage, 'persist'));
+        const all = logs.join('\n') + (saved.ok ? saved.report : '');
+        assert.doesNotMatch(all, /Secret|1234567|Smith/);
+      }
+    }
+    assert.ok(logged('could not be read').length > 0);
   });
 
   it('comes once while sign-in fails, and in full once it works', async () => {

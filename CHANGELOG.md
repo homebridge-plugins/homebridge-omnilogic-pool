@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.6] - 2026-12-30
+
+**A test version.** Most of it was tested on a simulated controller, not on real
+pool equipment.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
 ### Added
 
 - **Copy a support report from the settings page.** Open the plugin's settings,
@@ -23,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With a controller address, a restart while Hayward is down for long now finds
   the controller within about half a minute of it answering, instead of up to
   five minutes. (#64)
+- A reply from Hayward that is cut off can no longer put a name or an address in
+  the Homebridge log. (#30)
 
 ## [1.2.0-beta.5] - 2026-12-30
 

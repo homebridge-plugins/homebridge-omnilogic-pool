@@ -276,12 +276,15 @@
   }
 
   async function showReport() {
-    const reply = await inTime(homebridge.request('/report'), TILES_TIMEOUT_MS).catch(() => ({ ok: false }));
+    const reply = await inTime(homebridge.request('/report'), TILES_TIMEOUT_MS)
+      .catch(() => ({ ok: false, isOut: true }));
     $('report-box').hidden = !reply.ok;
     $('report-text').value = reply.ok ? reply.report : '';
     $('report-message').textContent = reply.ok
       ? `Made ${new Date(reply.at).toLocaleString()}.`
-      : 'There is no report yet. The plugin makes one when it starts, so save your settings, restart Homebridge and look again.';
+      : reply.isOut
+        ? 'The report could not be loaded here. Restart Homebridge and open this page again.'
+        : 'There is no report yet. The plugin makes one when it starts, so save your settings, restart Homebridge and look again.';
   }
 
   /** Browsers only offer the clipboard on https pages, which Homebridge often isn't. */
