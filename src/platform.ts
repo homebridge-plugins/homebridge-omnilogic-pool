@@ -259,7 +259,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       // Loaded only here, so nobody without the page runs any of it.
       const [{ PageServer }, { PageView }] = await Promise.all([import('./page/server'), import('./page/view')]);
       if (this.shuttingDown) return;
-      const view = (this.pageView = new PageView());
+      const view = (this.pageView = new PageView(this.pollSeconds * 1000));
       if (this.latestTelemetry) view.note(this.latestTelemetry);
       const own = () => this.accessories
         .map((a) => a.context)

@@ -8,8 +8,9 @@ const Words = (() => {
   const time = (at) => {
     const date = new Date(at);
     const isToday = date.toDateString() === new Date().toDateString();
-    // Yesterday's 5:00 must not look like today's.
-    const day = isToday ? {} : { weekday: 'short', month: 'short', day: 'numeric' };
+    const ahead = at - Date.now();
+    // Yesterday's 5:00 must not look like today's. Tonight's 1:31 is clear.
+    const day = isToday || (ahead > 0 && ahead < 12 * 3_600_000) ? {} : { weekday: 'short', month: 'short', day: 'numeric' };
     return date.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
   };
   const ORDER = ['heater', 'light', 'fire', 'relay', 'pump', 'chlorinator'];
@@ -47,8 +48,15 @@ const Words = (() => {
     };
   }
 
-  /** One sentence under the number. */
+  /** With slow checks, a reading can be live and still be some minutes old. */
   function water(water, state) {
+    const text = sentence(water, state);
+    const isLate = state.status === 'live' && water && !water.tempFrom && state.now - state.seenAt > 150_000;
+    return isLate ? `${text}\nAs of ${time(state.seenAt)}`.trim() : text;
+  }
+
+  /** One sentence under the number. */
+  function sentence(water, state) {
     if (state.status === 'starting') return 'Waiting for your pool';
     if (!water) return '';
     if (water.tempF === undefined) return 'The water isn’t being measured';

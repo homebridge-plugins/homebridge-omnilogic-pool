@@ -7,8 +7,12 @@ const PAIRED_MS = 90 * 24 * 60 * 60_000;
 const FREE_GUESSES = 5;
 const FIRST_WAIT_MS = 30_000;
 const MAX_WAIT_MS = 15 * 60_000;
-/** For all together, so that many addresses are no way around it. */
+/**
+ * For all together, so that many addresses are no way around it. Someone who
+ * hasn't guessed much gets more, or a stranger's guesses would lock out the owner.
+ */
 const GUESSES_PER_HOUR = 30;
+const FIRST_GUESSES_PER_HOUR = 300;
 /** Several phones can pair at the same moment. */
 const MOST_WAITING = 20;
 export const BUSY_MS = 1000;
@@ -21,6 +25,16 @@ const derive = (passcode: string, salt: string): Promise<Buffer> =>
   new Promise((resolve, reject) => {
     scrypt(passcode, salt, 32, (err, key) => (err ? reject(err) : resolve(key)));
   });
+/** One device can have any number of IPv6 addresses, but they start the same. */
+export function guesserOf(address: string): string {
+  if (!address.includes(':') || address.includes('.')) return address;
+  const [head, tail] = address.split('%')[0].split('::');
+  const start = head ? head.split(':') : [];
+  const end = tail ? tail.split(':') : [];
+  const zeros = Array<string>(Math.max(0, 8 - start.length - end.length)).fill('0');
+  return [...start, ...zeros, ...end].slice(0, 4).join(':');
+}
+
 const isSame = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
 
 /**
@@ -63,12 +77,15 @@ export class Passcode {
     return turn;
   }
 
-  private async check(guess: string, from: string): Promise<string | number> {
+  private async check(guess: string, address: string): Promise<string | number> {
+    const from = guesserOf(address);
     const guesser = this.guessers.get(from) ?? { wrong: 0, notBefore: 0 };
     this.recent = this.recent.filter((at) => clock.now() - at < HOUR_MS);
+    const most = guesser.wrong < FREE_GUESSES ? FIRST_GUESSES_PER_HOUR : GUESSES_PER_HOUR;
+    const mostAt = this.recent.at(-most);
     const wait = Math.max(
       guesser.notBefore - clock.now(),
-      this.recent.length >= GUESSES_PER_HOUR ? this.recent[0] + HOUR_MS - clock.now() : 0,
+      mostAt === undefined ? 0 : mostAt + HOUR_MS - clock.now(),
     );
     if (wait > 0) return wait;
     if (isSame(await derive(guess, this.salt), this.key)) {

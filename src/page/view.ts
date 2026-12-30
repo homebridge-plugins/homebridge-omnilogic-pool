@@ -79,9 +79,15 @@ const inRange = (value: unknown, min: number, max: number): number | undefined =
 };
 
 const MINUTE = 60_000;
-/** A gap this long means the plugin missed part of the warming. */
+/** A longer gap means the plugin missed part of the warming. */
 const WARMING_GAP_MS = 10 * MINUTE;
 const WARMING_STEPS = 5;
+/** At first the sensor feels the cool water from the pipes, then the warm water. */
+const SETTLING_MS = 4 * MINUTE;
+/** Two steps closer together than this say little about the pace. */
+const SHORTEST_PACE_MS = 3 * MINUTE;
+/** No heater warms a spa faster than this, so it is the sensor that settles. */
+const MAX_DEGREES_PER_MINUTE = 3;
 
 /**
  * Keeps the last water temperatures, because a still pump measures nothing,
@@ -94,7 +100,12 @@ export class PageView {
    * began to burn. The first entry is only where it started: the controller
    * reports whole degrees, so nobody knows how long it had been at that one.
    */
-  private readonly warming = new Map<number, { steps: { f: number; at: number }[]; seenAt: number }>();
+  private readonly warming = new Map<number, { steps: { f: number; at: number }[]; seenAt: number; since: number }>();
+  private readonly gapMs: number;
+
+  constructor(pollMs = 0) {
+    this.gapMs = Math.max(WARMING_GAP_MS, 2.5 * pollMs);
+  }
 
   /** Call this for every status, whether or not anyone looks at the page. */
   note(snap: TelemetrySnapshot, topology?: BackyardTopology | null): void {
@@ -102,23 +113,30 @@ export class PageView {
       const f = measuredF(node);
       if (f !== undefined) this.lastTemps.set(id, { f, at: snap.timestamp });
     }
-    for (const bow of topology?.bows ?? []) this.noteWarming(bow, snap);
+    for (const bow of topology?.bows ?? []) this.noteWarming(bow, snap, topology!);
   }
 
-  private noteWarming(bow: BodyOfWater, snap: TelemetrySnapshot): void {
+  private noteWarming(bow: BodyOfWater, snap: TelemetrySnapshot, topology: BackyardTopology): void {
     const f = measuredF(snap.byId.get(bow.systemId));
     const at = snap.timestamp;
-    if (f === undefined || !bow.heaters.some((h) => burning(h, snap))) {
+    if (f === undefined || !bow.heaters.some((h) => burning(h, snap, topology))) {
       this.warming.delete(bow.systemId);
       return;
     }
     const known = this.warming.get(bow.systemId);
     const last = known?.steps.at(-1);
-    if (!known || !last || at - known.seenAt > WARMING_GAP_MS || at < known.seenAt || f < last.f) {
-      this.warming.set(bow.systemId, { steps: [{ f, at }], seenAt: at });
+    const isJump = known && last && f - last.f > 1 &&
+      f - last.f > (MAX_DEGREES_PER_MINUTE * (at - known.seenAt)) / MINUTE;
+    // A reading between two degrees goes back and forth, so one less is no cooling.
+    if (!known || !last || at - known.seenAt > this.gapMs || at < known.seenAt || f < last.f - 1 || isJump) {
+      this.warming.set(bow.systemId, { steps: [{ f, at }], seenAt: at, since: at });
       return;
     }
     known.seenAt = at;
+    if (last.at - known.since < SETTLING_MS && known.steps.length === 1) {
+      known.steps = [{ f, at }];
+      return;
+    }
     if (f > last.f) {
       known.steps.push({ f, at });
       // Keep where it started out of the sums: drop from the second entry.
@@ -130,12 +148,12 @@ export class PageView {
    * Two moments at which it got warmer give a pace. Fewer give none, and so
    * does a pace that says it should have been there already.
    */
-  private readyAt(bow: BodyOfWater, tempF: number, snap: TelemetrySnapshot, now: number): number | undefined {
-    const heater = bow.heaters.find((h) => burning(h, snap));
+  private readyAt(bow: BodyOfWater, tempF: number, snap: TelemetrySnapshot, now: number, source: PageSource): number | undefined {
+    const heater = bow.heaters.find((h) => !source.hiddenIds.has(h.systemId) && burning(h, snap, source.topology!));
     const targetF = heater && inRange(snap.byId.get(heater.systemId)?.['@_Current-Set-Point'], 32, 120);
     const steps = this.warming.get(bow.systemId)?.steps.slice(1) ?? [];
     const [first, last] = [steps[0], steps.at(-1)];
-    if (!targetF || !first || !last || last.at <= first.at || last.f !== tempF || targetF <= tempF) return undefined;
+    if (!targetF || !first || !last || last.at - first.at < SHORTEST_PACE_MS || last.f - tempF > 1 || targetF <= tempF) return undefined;
     const msPerDegree = (last.at - first.at) / (last.f - first.f);
     const at = last.at + (targetF - last.f) * msPerDegree;
     if (at <= now || at - now > 12 * 60 * MINUTE) return undefined;
@@ -145,9 +163,12 @@ export class PageView {
 
   read(source: PageSource): PageState {
     const { topology, snap } = source;
+    const now = Date.now();
+    // From the future means that the clock was set back, so nobody knows how old it is.
+    const isCurrent = source.isCurrent && !!snap && snap.timestamp - now < 2 * MINUTE;
     const state: PageState = {
-      status: !topology || !snap ? 'starting' : source.isCurrent ? 'live' : 'old',
-      now: Date.now(),
+      status: !topology || !snap ? 'starting' : isCurrent ? 'live' : 'old',
+      now,
       atHome: source.atHome,
       service: isServiced(snap),
       units: source.units,
@@ -163,18 +184,18 @@ export class PageView {
       airF: air === -1 ? undefined : air,
       waters: topology.bows
         .filter((bow) => !source.hiddenIds.has(bow.systemId))
-        .map((bow) => this.water(bow, snap, source.isCurrent ? state.now : undefined)),
+        .map((bow) => this.water(bow, snap, source, isCurrent ? now : undefined)),
       items: topology.bows
         .flatMap((bow) => itemsOf(bow, snap, source))
         .filter((item) => !source.hiddenIds.has(item.id)),
     };
   }
 
-  private water(bow: BodyOfWater, snap: TelemetrySnapshot, now?: number): PageWater {
+  private water(bow: BodyOfWater, snap: TelemetrySnapshot, source: PageSource, now?: number): PageWater {
     const water = { id: bow.systemId, name: bow.name, isSpa: bow.type === 'BOW_SPA' };
     const tempF = measuredF(snap.byId.get(bow.systemId));
     if (tempF !== undefined) {
-      const readyAt = now === undefined ? undefined : this.readyAt(bow, tempF, snap, now);
+      const readyAt = now === undefined ? undefined : this.readyAt(bow, tempF, snap, now, source);
       return readyAt === undefined ? { ...water, tempF } : { ...water, tempF, readyAt };
     }
     const last = this.lastTemps.get(bow.systemId);
@@ -216,7 +237,7 @@ function itemsOf(bow: BodyOfWater, snap: TelemetrySnapshot, source: PageSource):
     ...bow.heaters.map((h) => item('heater', h, {
       on: heaterOn(node(h)),
       targetF: inRange(node(h)?.['@_Current-Set-Point'], 32, 120),
-      heating: burning(h, snap),
+      heating: burning(h, snap, source.topology!),
     }, 'Heater')),
     ...bow.lights.map((l) => item('light', l, lightState(l, node(l)), 'Light')),
     ...[...bow.filters, ...bow.pumps].map(pump),
@@ -239,10 +260,20 @@ function heaterOn(node: any): boolean | undefined {
   return /^(no|false|off|0)$/i.test(enable) ? false : undefined;
 }
 
-/** 0 is off, 2 paused and 3 cooling down. */
-function burning(heater: EquipmentRef, snap: TelemetrySnapshot): boolean | undefined {
-  const states = (heater.burnerIds ?? []).map((id) => inRange(snap.byId.get(id)?.['@_heaterState'], 0, 3));
-  if (states.includes(1)) return true;
+/**
+ * 0 is off, 2 paused and 3 cooling down. A pool and a spa can share a burner,
+ * and then it only says something about the one heater that is switched on.
+ */
+function burning(heater: EquipmentRef, snap: TelemetrySnapshot, topology: BackyardTopology): boolean | undefined {
+  const ids = heater.burnerIds ?? [];
+  const states = ids.map((id) => inRange(snap.byId.get(id)?.['@_heaterState'], 0, 3));
+  if (states.includes(1)) {
+    const on = (h: EquipmentRef) => heaterOn(snap.byId.get(h.systemId));
+    const others = topology.bows.flatMap((bow) => bow.heaters)
+      .filter((h) => h.systemId !== heater.systemId && h.burnerIds?.some((id) => ids.includes(id)));
+    if (!others.length) return true;
+    return on(heater) && others.every((h) => on(h) === false) ? true : undefined;
+  }
   return states.length && !states.includes(undefined) ? false : undefined;
 }
 

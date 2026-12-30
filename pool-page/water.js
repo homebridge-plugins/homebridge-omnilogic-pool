@@ -34,6 +34,8 @@ void main(){vec2 q=gl_FragCoord.xy/R;float a=R.x/R.y,x=(q.x-.5)*a;vec3 c;
   const NAMES = ['uD', 'uJ', 'uF', 'uHe', 'uL', 'uO'];
   const FRAME_MS = 33;
   const STILL_MS = 500;
+  /** Old values stand still, so there is nothing new to draw. */
+  const isStill = () => isCalm.matches || (!!wanted.old && now.uO > 0.99);
   const canvas = document.getElementById('water');
   const gl = canvas.getContext('webgl', { antialias: false });
   const isDark = matchMedia('(prefers-color-scheme: dark)');
@@ -77,7 +79,7 @@ void main(){vec2 q=gl_FragCoord.xy/R;float a=R.x/R.y,x=(q.x-.5)*a;vec3 c;
   function draw(time) {
     if (gl.isContextLost()) return void (canvas.hidden = true);
     requestAnimationFrame(draw);
-    if (time - last < (isCalm.matches ? STILL_MS : FRAME_MS)) return;
+    if (time - last < (isStill() ? STILL_MS : FRAME_MS)) return;
     const seconds = Math.min(0.1, (time - last) / 1000);
     last = time;
     const share = isFirst || isCalm.matches ? 1 : 1 - Math.exp(-seconds * 2.2);

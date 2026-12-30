@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 import vm from 'node:vm';
 
-import { Passcode, clock } from '../src/page/passcode';
+import { Passcode, clock, guesserOf } from '../src/page/passcode';
 import { isHomeAddress, isHomeHost } from '../src/page/server';
 import { clearLogs, cloud, launch, logged, logs, platform, poll, storage, use, write, idle, hb } from './harness';
 import { PageView } from '../src/page/view';
@@ -170,10 +170,24 @@ describe('who may see the pool page', () => {
       later += 16 * 60_000;
     }
     assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'string');
-    for (let i = 0; i < 40; i++) await lock.pair('wrong', `device ${i}`);
+    // A stranger with several addresses is stopped, and the owner is not.
+    for (let i = 0; i < 35; i++) await lock.pair('wrong', `device ${i % 7}`);
+    later += 60_000;
+    assert.ok((await lock.pair('wrong', 'device 0')) > 30 * 60_000);
+    assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'string');
+    (lock as any).recent = Array(300).fill(clock.now());
     assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'number');
     later += 61 * 60_000;
     assert.equal(typeof (await lock.pair(PASSCODE, 'owner')), 'string');
+  });
+
+  it('counts all IPv6 addresses of one device as one', () => {
+    assert.equal(guesserOf('fd00:1:2:3:aaaa::1'), guesserOf('fd00:1:2:3:bbbb:cccc:dddd:eeee'));
+    assert.equal(guesserOf('fe80::1%en0'), 'fe80:0:0:0');
+    assert.equal(guesserOf('::1'), '0:0:0:0');
+    assert.notEqual(guesserOf('fd00:1:2:3::1'), guesserOf('fd00:1:2:4::1'));
+    assert.notEqual(guesserOf('::ffff:192.168.1.5'), guesserOf('::ffff:192.168.1.6'));
+    assert.equal(guesserOf('192.168.1.5'), '192.168.1.5');
   });
 
   it('stays open for others when one device opens many connections', async () => {
@@ -408,8 +422,12 @@ describe('when the water will be ready', () => {
     offAt: new Map<number, number>(), fireIds: new Set<number>(),
   }) as never;
   /** Feeds one reading a minute, and answers as the page would at the last one. */
-  function after(readings: [minute: number, f: number, more?: object][], isCurrent = true) {
-    const view = new PageView();
+  function after(readings: [minute: number, f: number, more?: object][], isCurrent = true, pollMs = 0) {
+    // The pump and the heater have already run for a while.
+    return raw([[readings[0][0] - 4, readings[0][1]], ...readings], isCurrent, pollMs);
+  }
+  function raw(readings: [minute: number, f: number, more?: object][], isCurrent = true, pollMs = 0) {
+    const view = new PageView(pollMs);
     let last: unknown;
     for (const [minute, f, more] of readings) view.note((last = snap(minute, f, more)), topology);
     mock.timers.setTime((last as { timestamp: number }).timestamp);
@@ -445,7 +463,7 @@ describe('when the water will be ready', () => {
   it('starts again when the heater stops, the water cools, no water flows or the plugin missed a while', () => {
     const warm: [number, number][] = [[0, 96], [3, 97], [7, 98]];
     assert.equal(after([...warm, [8, 98, { burner: 0 }], [9, 98]]).readyAt, undefined);
-    assert.equal(after([...warm, [8, 97], [9, 98]]).readyAt, undefined);
+    assert.equal(after([...warm, [8, 96], [9, 98]]).readyAt, undefined);
     assert.equal(after([...warm, [8, 98, { flow: 0 }], [9, 98]]).readyAt, undefined);
     assert.equal(after([...warm, [19, 98]]).readyAt, undefined);
     assert.equal(after([...warm, [8, 98]]).readyAt, START + 25 * MIN);
@@ -462,6 +480,65 @@ describe('when the water will be ready', () => {
     assert.equal(after(warm, false).readyAt, undefined);
   });
 
+  it('is not fooled by a sensor that first warms up itself', () => {
+    // Cool water from the pipes, then the real 90 and a degree every three minutes.
+    const readings: [number, number][] = [[0, 70], [0.5, 78], [1, 85], [1.5, 90]];
+    for (let m = 2; m <= 13; m += 0.5) readings.push([m, 90 + Math.floor((m - 1.5) / 3)]);
+    for (let n = 1; n <= readings.length; n++) {
+      const { readyAt } = raw(readings.slice(0, n));
+      // The truth is minute 37.5.
+      if (readyAt) assert.ok(readyAt >= START + 35 * MIN && readyAt <= START + 45 * MIN, `${n}: ${(readyAt - START) / MIN}`);
+    }
+    assert.ok(raw(readings).readyAt);
+    // The same again later, such as after the valves turned.
+    const warm: [number, number][] = [[0, 90], [3, 91], [6, 92]];
+    assert.ok(after(warm).readyAt);
+    assert.equal(after([...warm, [6.5, 97], [7, 98], [9, 99]]).readyAt, undefined);
+  });
+
+  it('stays while the reading goes back and forth between two degrees', () => {
+    const warm: [number, number][] = [[0, 96], [3, 97], [7, 98]];
+    assert.equal(after([...warm, [8, 97], [8.5, 98], [9, 97]]).readyAt, START + 25 * MIN);
+  });
+
+  it('works with a check every ten minutes that takes a moment longer', () => {
+    const slow: [number, number][] = [[0, 90], [10.02, 92], [20.05, 94], [30.1, 96]];
+    assert.ok(after(slow, true, 600_000).readyAt);
+    assert.equal(after([...slow, [60, 97]], true, 600_000).readyAt, undefined);
+  });
+
+  it('goes by the heater that is shown', () => {
+    const view = new PageView();
+    for (const [m, f] of [[-4, 96], [0, 96], [3, 97], [7, 98]]) view.note(snap(m, f), topology);
+    mock.timers.setTime(START + 7 * MIN);
+    const hidden = { ...(source(snap(7, 98)) as object), hiddenIds: new Set([3]) } as never;
+    assert.equal(view.read(hidden).waters[0].readyAt, undefined);
+  });
+
+  it('calls a status from the future old, because the clock was set back', () => {
+    mock.timers.setTime(START - 60 * MIN);
+    assert.equal(new PageView().read(source(snap(0, 96))).status, 'old');
+  });
+
+  it('knows which water a shared burner heats, or says nothing', () => {
+    const bow = (systemId: number, heater: number) => ({
+      systemId, name: `Water ${systemId}`, heaters: [{ systemId: heater, name: '', burnerIds: [4] }],
+      lights: [], filters: [], pumps: [], chlorinators: [], relays: [],
+    });
+    const shared = { mspSystemId: 9, backyardName: 'Home', bows: [bow(1, 3), bow(2, 5)] } as never;
+    const heating = (pool: string, spa: string) => {
+      mock.timers.setTime(START);
+      const s = {
+        timestamp: START,
+        byId: new Map<number, object>([[0, {}], [3, { '@_enable': pool }], [5, { '@_enable': spa }], [4, { '@_heaterState': 1 }]]),
+      };
+      return new PageView().read({ ...(source(s) as object), topology: shared } as never).items.map((i) => i.heating);
+    };
+    assert.deepEqual(heating('no', 'yes'), [undefined, true]);
+    assert.deepEqual(heating('yes', 'yes'), [undefined, undefined]);
+    assert.deepEqual(heating('no', 'no'), [undefined, undefined]);
+  });
+
   it('is never earlier than the sums say', () => {
     // 97 at 3, 98 at 6: three minutes a degree, 4 degrees: 18:18 exactly, said as 18:20.
     assert.equal(after([[0, 96], [3, 97], [6, 98]]).readyAt, START + 20 * MIN);
@@ -476,7 +553,7 @@ describe('the words on the pool page', () => {
   const spa = { id: 2, name: 'Spa', isSpa: true, tempF: 97 };
   const heater = { id: 3, kind: 'heater', name: 'Spa Heater', water: 2, on: true, targetF: 102, heating: true };
   const live = (more = {}) => ({ status: 'live', now: 0, seenAt: 1, units: 'F', waters: [spa], items: [heater], ...more });
-  const say = (h: object, water: object = spa, more = {}) => Words.water(water, live({ items: [{ ...heater, ...h }], ...more }));
+  const say = (h: object, water: object = spa, more = {}) => Words.water(water, live({ seenAt: (more as any).now ?? 0, items: [{ ...heater, ...h }], ...more }));
 
   it('says how the water is', () => {
     assert.equal(say({}), 'Heating to 102°');
@@ -512,6 +589,19 @@ describe('the words on the pool page', () => {
     assert.match(Words.note(live(), false)[0], /Can’t reach Homebridge/);
     // Before the first answer there are no last values.
     assert.ok(!/last values/.test(Words.note({ status: 'starting' }, false)[1]));
+  });
+
+  it('says from when a reading is that is some minutes old', () => {
+    const at = Date.now();
+    assert.match(say({ on: false, heating: false }, spa, { now: at, seenAt: at - 6 * 60_000 }), /^Heat is off\nAs of .*\d:\d\d/);
+    assert.equal(say({ on: false, heating: false }, spa, { now: at, seenAt: at - 60_000 }), 'Heat is off');
+  });
+
+  it('gives the day only when the time alone could mislead', () => {
+    const day = /[A-Z][a-z]{2} \d|\d [A-Z][a-z]{2}/;
+    assert.doesNotMatch(Words.time(Date.now() + 11 * 3_600_000), day);
+    assert.match(Words.time(Date.now() + 25 * 3_600_000), day);
+    assert.match(Words.time(Date.now() - 25 * 3_600_000), day);
   });
 
   it('warns of service mode before anything smaller', () => {

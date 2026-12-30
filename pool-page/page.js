@@ -3,7 +3,12 @@
 // It asks the plugin, never Hayward, and has no way to change anything.
 const $ = (id) => document.getElementById(id);
 const EVERY_MS = 5000;
+const GIVE_UP_MS = 8000;
+const OLD_MS = 15_000;
 let timer;
+let asking = null;
+let answeredAt = 0;
+let shownAt = Date.now();
 let last = null;
 let isReachable = true;
 let chosen = null;
@@ -84,19 +89,49 @@ function askPasscode() {
   Water.show({});
 }
 
+/** Homebridge can go silent without closing the connection. */
+async function ask(url, options = {}, stop = new AbortController()) {
+  const giveUp = setTimeout(() => stop.abort(), GIVE_UP_MS);
+  try {
+    const reply = await fetch(url, { ...options, signal: stop.signal });
+    return { status: reply.status, ok: reply.ok, body: await reply.json().catch((err) => {
+      if (stop.signal.aborted) throw err;
+      return {};
+    }) };
+  } finally {
+    clearTimeout(giveUp);
+  }
+}
+
+function showOld() {
+  const known = last ?? { status: 'starting', waters: [], items: [], units: 'F' };
+  show({ ...known, status: known.status === 'starting' ? 'starting' : 'old' }, false);
+}
+
 async function refresh() {
   clearTimeout(timer);
+  // Only the newest question counts, so a late answer can't replace a newer one.
+  asking?.abort();
+  const mine = (asking = new AbortController());
   try {
-    const reply = await fetch('state');
+    const reply = await ask('state', {}, mine);
+    if (asking !== mine) return;
     if (reply.status === 401) return askPasscode();
-    if (!reply.ok) throw new Error(String(reply.status));
-    show(await reply.json());
+    if (!reply.ok || !reply.body.status) throw new Error(String(reply.status));
+    answeredAt = Date.now();
+    show(reply.body);
   } catch {
-    const known = last ?? { status: 'starting', waters: [], items: [], units: 'F' };
-    show({ ...known, status: known.status === 'starting' ? 'starting' : 'old' }, false);
+    if (asking !== mine) return;
+    showOld();
   }
   timer = setTimeout(refresh, EVERY_MS);
 }
+/** Whatever else goes wrong, what is shown as live is at most this old. */
+setInterval(() => {
+  const now = Date.now();
+  // A phone that just woke up gets a moment to ask first.
+  if (last?.status === 'live' && now - answeredAt > OLD_MS && now - shownAt > 2000) showOld();
+}, 1000);
 
 $('which').addEventListener('click', (event) => {
   const tab = event.target.closest('button');
@@ -108,7 +143,7 @@ $('pair').addEventListener('submit', async (event) => {
   event.preventDefault();
   $('pair-message').textContent = '';
   try {
-    const reply = await fetch('pair', {
+    const reply = await ask('pair', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ passcode: $('passcode').value }),
@@ -117,7 +152,7 @@ $('pair').addEventListener('submit', async (event) => {
       $('passcode').value = '';
       return refresh();
     }
-    const { seconds } = await reply.json();
+    const { seconds } = reply.body;
     $('pair-message').textContent = seconds
       ? `Too many tries. Wait ${seconds < 90 ? `${seconds} seconds` : `${Math.ceil(seconds / 60)} minutes`}.`
       : "That passcode isn't right.";
@@ -127,11 +162,12 @@ $('pair').addEventListener('submit', async (event) => {
 });
 $('leave').addEventListener('click', async () => {
   // If that fails, the page shows that Homebridge can't be reached.
-  await fetch('leave', { method: 'POST' }).catch(() => undefined);
+  await ask('leave', { method: 'POST' }).catch(() => undefined);
   refresh();
 });
 // A phone stops timers while it sleeps, so look at once when it wakes up.
 document.addEventListener('visibilitychange', () => {
+  shownAt = Date.now();
   if (!document.hidden && $('pair').hidden) refresh();
 });
 refresh();
