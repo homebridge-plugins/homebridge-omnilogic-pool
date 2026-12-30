@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Themes as switches.** They are off until you tick them, and need your
+  controller's address. A theme can start pumps and heaters. One with a fire
+  feature, or with something the plugin can't recognize, can only be turned off.
+  Not yet tried on a real controller.
+  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) (#65)
+
 ## [1.2.0-beta.6] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real
@@ -21,11 +29,6 @@ check that Hayward's app shows your controller as online. (#67)
 - **Copy a support report from the settings page.** Open the plugin's settings,
   then *If something doesn't work*. It leaves out your login, address, names and
   IDs, and nothing is sent. (#50)
-- **Themes as switches.** They are off until you tick them, and need your
-  controller's address. A theme can start pumps and heaters. One with a fire
-  feature, or with something the plugin can't recognize, can only be turned off.
-  Not yet tried on a real controller.
-  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) (#65)
 
 ### Fixed
 
