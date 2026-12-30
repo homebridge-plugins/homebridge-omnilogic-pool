@@ -585,9 +585,9 @@ export class HomeNetwork implements PoolApi {
   private lateOns: On[] = [];
   private readonly offs = new Set<Off>();
   /** Also finds an older "on" that gets here only now. */
-  private lastOffs: { ids: number[] | null; isTheme: boolean; order?: number; at: number }[] = [];
+  private lastOffs: { ids: number[] | null; isTheme: boolean; order?: number; at: number; doneAt?: number }[] = [];
   /** What was turned on from here, and when. Only kept with themes. */
-  private readonly turnedOn = new Map<number, number>();
+  private readonly turnedOn = new Map<number, { at: number; order?: number }>();
 
   /** `claim` is for a theme: call it just before the first copy is sent. */
   private async turnOn(
@@ -603,18 +603,20 @@ export class HomeNetwork implements PoolApi {
     }
     const overlapping = () => [...this.offs].filter((off) => overlap(off.touches, touches));
     const end = (off: Off) => start.ended.push(...this.endFor(off, touches));
-    const older = overlapping();
+    // A theme only ends them once it really starts. See claim().
+    const older = isTheme ? [] : overlapping();
     older.forEach(end);
-    const underWay = older.filter((off) => !off.isSent && (isTheme || isOfTheme(off)));
+    const underWay = older.filter((off) => !off.isSent && isOfTheme(off));
     const known = [...this.turnedOn.keys()];
     let isNew = (id: number) => id > 0;
     let waitFor: Off[] = [];
     const claim = () => {
-      // An "off" from before this one, which had to wait at its own tile.
-      const late = overlapping();
-      waitFor = late.filter((off) => !off.isSent);
+      const before = overlapping();
+      waitFor = before.filter((off) => !off.isSent);
       if (waitFor.length) throw new RefusedError(STILL_STOPPING);
-      late.forEach(end);
+      before.forEach(end);
+      // The copy to Hayward can go on after the one at home has worked.
+      for (const off of before) if (!isOfTheme(off)) stopSending(off.deadline);
       const snap = this.controller.snapshot!;
       const wereOff = touches.filter((id) => id > 0 && about(id).look(snap, []) === 'off');
       isNew = (id) => wereOff.includes(id) || known.includes(id);
@@ -623,14 +625,13 @@ export class HomeNetwork implements PoolApi {
     this.starts.add(start);
     try {
       if (underWay.length) await this.letFinish(underWay, deadline);
-      // The copy to Hayward can go on after the one at home has worked.
-      if (isTheme) for (const off of older) if (!isOfTheme(off)) stopSending(off.deadline);
       for (let isSent = false; !isSent;) {
         try {
           await send(deadline, claim);
           isSent = true;
         } catch (err) {
           if (!waitFor.length) throw err;
+          // It can only be told now, because a theme is read again just before.
           await this.letFinish(waitFor, deadline);
           waitFor = [];
         }
@@ -651,7 +652,7 @@ export class HomeNetwork implements PoolApi {
 
   private mayBeLate({ touches, isTheme, order }: Start, isNew: (id: number) => boolean): void {
     this.lateOns.push({ touches, isTheme, order, at: Date.now() });
-    if (this.options.themes) for (const id of touches.filter(isNew)) this.turnedOn.set(id, Date.now());
+    if (this.options.themes) for (const id of touches.filter(isNew)) this.turnedOn.set(id, { at: Date.now(), order });
   }
 
   /** End an "off" for a newer "on". Returns what to go on with if that is never sent. */
@@ -684,7 +685,10 @@ export class HomeNetwork implements PoolApi {
     };
     // One for a theme only goes over the home network, so stopping it is enough.
     if (await isDoneIn(THEME_OFF_PATIENCE_MS)) return;
-    for (const off of offs) if (isOfTheme(off)) off.deadline.at = 0;
+    for (const off of offs.filter(isOfTheme)) {
+      off.wasCut = true;
+      off.deadline.at = 0;
+    }
     if (await isDoneIn(deadline.at - Date.now() - RESERVE_MS)) return;
     throw new RefusedError(STILL_STOPPING);
   }
@@ -701,7 +705,8 @@ export class HomeNetwork implements PoolApi {
     const isRecent = (one: { at: number }) => Date.now() - one.at < LATE_ON_MS;
     const everything = target.stops === null;
     this.lastOffs = this.lastOffs.filter(isRecent);
-    this.lastOffs.push({ ids: everything ? null : target.stops ?? touches, isTheme, order, at: Date.now() });
+    const record: (typeof this.lastOffs)[number] = { ids: everything ? null : target.stops ?? touches, isTheme, order, at: Date.now() };
+    this.lastOffs.push(record);
     this.lateOns = this.lateOns.filter(isRecent);
 
     const isNewer = (on: On | Start) => (isTheme || on.isTheme) && isOlder({ order }, on);
@@ -733,6 +738,7 @@ export class HomeNetwork implements PoolApi {
     }
     try {
       await send(deadline, unlessOver(off, deadline));
+      record.doneAt = Date.now();
     } finally {
       off.isSent = true;
       finished();
@@ -741,7 +747,7 @@ export class HomeNetwork implements PoolApi {
       const hasNewer = [...this.offs].some((other) => other !== off && other.id === id);
       // An accepted "off" proves nothing, so look in any case. Cut short means
       // that a newer command took over.
-      if (off.isOver || hasNewer || !deadline.at || !this.wasReady) this.drop(off);
+      if (off.isOver || hasNewer || (!deadline.at && !off.wasCut) || !this.wasReady) this.drop(off);
       else this.lookLater(off);
     }
   }
@@ -846,9 +852,21 @@ export class HomeNetwork implements PoolApi {
   /** Seen off for a while, so if it is on later, someone else did that. */
   private forgetTurnedOn(): void {
     const snap = this.controller.snapshot;
-    for (const [id, at] of this.turnedOn) {
+    for (const [id, { at }] of this.turnedOn) {
       if (snap && Date.now() - at > LATE_ON_MS && about(id).look(snap, []) === 'off') this.turnedOn.delete(id);
     }
+  }
+
+  /** Turned on from here, even if no status shows it yet, and not surely off since. */
+  private mayBeOn(id: number): boolean {
+    this.forgetTurnedOn();
+    const ons = [...this.starts, ...this.lateOns].filter((on) => on.touches.includes(id));
+    const known = this.turnedOn.get(id);
+    if (known) ons.push({ ...known, touches: [id], isTheme: false });
+    const snap = this.controller.snapshot;
+    const isOff = snap !== null && about(id).look(snap, []) === 'off' && this.lastOffs.some((off) =>
+      off.doneAt !== undefined && snap.timestamp > off.doneAt && off.ids?.includes(id) && !ons.some((on) => isOlder(off, on)));
+    return ons.length > 0 && !isOff;
   }
 
   private resume(off: Off): void {
@@ -902,6 +920,7 @@ export class HomeNetwork implements PoolApi {
       snap: snapshot,
       known: [...(this.fromCloud ?? []), ...partsOfTiles(tiles)],
       tiles,
+      mayBeOn: (id: number) => this.mayBeOn(id),
     };
     try {
       return this.options.themes.whyNot(theme, facts);
@@ -1127,6 +1146,8 @@ interface Off extends AtHome {
   isOn: boolean;
   tries: number;
   timer?: NodeJS.Timeout;
+  /** Cut short for a newer "on", so it still counts until that is really sent. */
+  wasCut?: boolean;
   /** What the log already said is still on. */
   told: Set<number>;
 }

@@ -84,8 +84,9 @@ has one line about it.
 ## Themes
 
 > **Not yet tried on a real controller.** What we know about themes comes from
-> other open-source projects. The first time you use one, stand next to the
-> equipment. [Here is how](testing.md#themes-once-the-pool-is-open).
+> other open-source projects. **Start with a theme that has one light in it and
+> nothing else,** and stand next to the equipment. [Here is
+> how](testing.md#themes-once-the-pool-is-open).
 
 **A theme can start pumps and heaters,** also from an automation when nobody is
 there. Themes are off until you tick them, and they need the controller's address.
@@ -118,8 +119,11 @@ can turn that off too.** This only applies once you have ticked a theme, and onl
 what Apple Home turned on shortly before.
 
 If something in a theme is still on after you turned the theme off, the plugin
-turns that off by itself if Apple Home had turned it on. If it may have been on
-before, the plugin leaves it on and says so in the log.
+turns that off by itself if Apple Home had turned it on since Homebridge last
+started. If it may have been on before, the plugin leaves it on and says so in the log.
+
+**Don't turn on a theme and turn off something in it in the same scene.** The
+order isn't certain, and the theme may be refused.
 
 Some themes can be turned off but not on:
 

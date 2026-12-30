@@ -213,6 +213,8 @@ export interface PoolFacts {
   /** What Hayward and the saved tiles say. */
   known: KnownPart[];
   tiles: AccessoryContext[];
+  /** Just turned on, so the status can be too old to show it. */
+  mayBeOn?(id: number): boolean;
 }
 
 /** Only loaded for an owner who chose a theme, and for the Check button. */
@@ -275,7 +277,7 @@ function partOf(id: number, facts: PoolFacts, rules: ThemeRules): ThemePart | st
   };
 }
 
-function pumpFacts(part: KnownPart, { topology, snap, tiles }: PoolFacts): PumpFacts | undefined {
+function pumpFacts(part: KnownPart, { topology, snap, tiles, mayBeOn }: PoolFacts): PumpFacts | undefined {
   if (part.kind !== 'filter' && part.kind !== 'pump') return undefined;
   const bow = bowOf(topology, part);
   const pump = [...bow?.filters ?? [], ...bow?.pumps ?? []].find((p) => p.systemId === part.id);
@@ -289,7 +291,7 @@ function pumpFacts(part: KnownPart, { topology, snap, tiles }: PoolFacts): PumpF
     heaters: (bow?.heaters ?? []).map((h) => ({
       id: h.systemId,
       // If nobody says, it may be on.
-      isOn: saysOn(snap.byId.get(h.systemId)) !== false,
+      isOn: saysOn(snap.byId.get(h.systemId)) !== false || !!mayBeOn?.(h.systemId),
       minPumpSpeed: h.minPumpSpeed ?? saved(h.systemId)?.minPumpSpeed,
     })),
   };

@@ -791,8 +791,8 @@ describe('which tap was last (#65)', () => {
   const flip = (EquipmentID: number, IsOn = 1) => step('SetUIEquipmentCmd', { EquipmentID, IsOn });
   const fire = step('SetHeaterEnable', { HeaterID: 3, Enabled: 1 });
   const DINNER = themeXml(41, 'Dinner', flip(7));
-  const start = async (steps: string, { isDown = true, config = {} } = {}) => {
-    cloud.msp = BIG_POOL;
+  const start = async (steps: string, { isDown = true, config = {}, msp = BIG_POOL } = {}) => {
+    cloud.msp = msp;
     pool.themes = themeXml(40, 'Party', steps) + DINNER;
     pool.themeStates = { 40: 0, 41: 0 };
     use({ ...HOME, themes: [{ id: 40, name: 'Party' }, { id: 41, name: 'Dinner' }], ...config });
@@ -945,6 +945,97 @@ describe('which tap was last (#65)', () => {
     await pass(4 * MIN);
     assert.equal(cloud.state.heater, 'yes');
     assert.deepEqual(pool.sent.map((c) => [c.name, c.params.Enabled ?? c.params.Data]).slice(-2), [['SetHeaterEnable', 0], ['RunGroupCmd', 1]]);
+  });
+
+  for (const isServiced of [true, false]) {
+    it(`a second theme that is ${isServiced ? 'refused' : 'started'} does not end the older "off" of the first`, async () => {
+      await start(flip(5) + flip(7) + fire);
+      pool.themes = pool.themes!.replace(DINNER, themeXml(41, 'Dinner', flip(5)));
+      pool.checksum! += 1;
+      await pass(MIN);
+      Object.assign(cloud.state, { relay: 1, heater: 'yes' });
+      pool.themeStates[40] = 1;
+      await pass(MIN);
+      const goOn = slow(317);
+      const first = party(true);
+      await pass(300, 100);
+      const off = party(false);
+      await pass(1200, 100);
+      if (isServiced) {
+        const real = pool.telemetry.bind(pool);
+        // Only once the older "off" has got to the front.
+        setTimeout(() => (pool.telemetry = () => real().replace(/ state="1"/, ' state="2"')), 2500);
+      }
+      const dinner = tapNow('Dinner', 'Switch', 'On', true);
+      await pass(3500, 100);
+      goOn();
+      await pass(9000, 250);
+      await finish(first);
+      await finish(off);
+      assert.equal(await finish(dinner), isServiced ? 'failed' : 'done');
+      await pass(3 * MIN);
+      assert.equal(cloud.state.heater, 'no');
+      assert.equal(cloud.state.relay, isServiced ? 0 : 1);
+    });
+  }
+
+  it('drops the copy to Hayward of an older "off" that arrived while a theme was being checked', async () => {
+    await start(flip(5), { isDown: false });
+    let late = 0;
+    (platform.network!.cloud as any).data.defaults.adapter = async (config: any) => {
+      if (!/SetUIEquipmentCmd/.test(config.data)) return cloud.answer(config);
+      const isOff = /"IsOn"[^>]*>(0|False)</i.test(config.data);
+      await new Promise((resolve, reject) => {
+        setTimeout(resolve, isOff ? 5500 : 3000);
+        config.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+      if (isOff) late += 1;
+      return cloud.answer(config);
+    };
+    const on = waterfall(true);
+    await pass(300, 100);
+    const off = waterfall(false);
+    await pass(1200, 100);
+    // Reading the theme takes until after the "off" has left its tile.
+    pool.receives = (p) => p.type !== 1;
+    const newer = party(true);
+    await pass(1500, 100);
+    pool.receives = () => true;
+    await pass(12_000, 100);
+    await finish(on);
+    await finish(off);
+    assert.equal(await finish(newer), 'done');
+    assert.equal(pool.sent.at(-1)!.name, 'RunGroupCmd');
+    assert.equal(late, 0);
+  });
+
+  it('counts a heater whose "on" is still on its way', async () => {
+    const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
+    await start(step('SetUIFilterSpeedCmd', { FilterID: 2, Speed: 20 }), { isDown: false, msp });
+    cloud.delay = (name) => (name === 'SetHeaterEnable' ? 5000 : 0);
+    const isOn = heater(true);
+    await pass(300, 100);
+    const on = party(true);
+    await pass(3000, 100);
+    assert.equal(await finish(on), 'failed');
+    assert.deepEqual(pool.sent, []);
+    await finish(isOn);
+    cloud.delay = () => 0;
+  });
+
+  it('counts a heater that was just turned on, before any status shows it', async () => {
+    const msp = BIG_POOL.replace('<Heater><System-Id>3</System-Id>', '$&<Min-Speed-For-Operation>50</Min-Speed-For-Operation>');
+    await start(step('SetUIFilterSpeedCmd', { FilterID: 2, Speed: 20 }), { isDown: false, msp });
+    const isOn = heater(true);
+    await pass(600, 100);
+    assert.equal(await finish(isOn), 'done');
+    assert.equal(cloud.state.heater, 'no');
+    assert.notEqual(await tap('Party', 'Switch', 'On', true), 'done');
+    assert.deepEqual(pool.sent, []);
+    // Still, once an "off" for it is confirmed, it no longer counts.
+    assert.equal(await tap('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 0), 'done');
+    await pass(1000);
+    assert.equal(await tap('Party', 'Switch', 'On', true), 'done');
   });
 
   it('an "off" while the plugin still asks what a theme does is not lost', async () => {
