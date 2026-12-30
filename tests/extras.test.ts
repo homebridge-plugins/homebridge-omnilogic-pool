@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { MSP } from './fake-cloud';
 import {
-  characteristic, cloud, discover, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
+  characteristic, cloud, discover, forgetSession, idle, launch, logged, logs, names, platform, poll, pushed, read, restart, use, write,
 } from './harness';
 
 const MIN = 60_000;
@@ -93,14 +93,24 @@ describe('chlorinator commands (#53)', () => {
     assert.equal(pushed('Chlorinator', 'Switch', 'On'), false);
     assert.equal(logs.filter((l) => l.startsWith('warn: Chlorinator')).length, 0);
   });
-  it('does not call a missing answer success', async () => {
+  for (const answer of ['', ' enable=""']) it(`does not call a missing answer success (${answer || 'none'})`, async () => {
     const telemetry = cloud.telemetry.bind(cloud);
-    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, '$1');
+    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, `$1${answer}`);
     await discover();
     assert.equal(count("doesn't report whether it is on"), 0);
     await off();
     await wait(MIN);
     assert.equal(count("doesn't report whether it is on"), 1);
+  });
+
+  it('does not go on showing "on" when it stops saying so', async () => {
+    cloud.state.chlorinator = 1;
+    await discover();
+    assert.equal(await read('Chlorinator', 'Switch', 'On'), true);
+    const telemetry = cloud.telemetry.bind(cloud);
+    cloud.telemetry = () => telemetry().replace(/(<Chlorinator[^>]*) enable="\d"/, '$1 enable=""');
+    await poll();
+    await assert.rejects(read('Chlorinator', 'Switch', 'On'));
   });
 });
 
@@ -315,6 +325,31 @@ describe('Pool Needs Attention (#55)', () => {
     assert.equal(await contact(), 0);
   });
 
+  it('does not say closed after a restart until the alarms are known', async () => {
+    await start();
+    await wait(MIN);
+    assert.equal(await contact(), 0);
+    cloud.alarmsDown = true;
+    restart({ showPoolAlert: true });
+    await launch();
+    await wait(MIN);
+    await assert.rejects(contact());
+  });
+
+  it('still says open after a restart while the alarms are not known', async () => {
+    cloud.alarms = 1;
+    await start();
+    await wait(MIN);
+    assert.equal(await contact(), 1);
+    cloud.alarmsDown = true;
+    restart({ showPoolAlert: true });
+    await launch();
+    await wait(MIN);
+    assert.equal(await contact(), 1);
+    await wait(75 * MIN);
+    await assert.rejects(contact());
+  });
+
   it('does not let slow alarms delay the pool status', async () => {
     cloud.delay = (n) => (n === 'GetAlarmList' ? 15_000 : 0);
     use({ showPoolAlert: true });
@@ -367,6 +402,34 @@ describe('support report (#50)', () => {
     for (const secret of ['me@example.com', 'hunter2', '424242', 'Home\n', 'Pool Light', 'Waterfall', 'Filter Pump', 'Smith', 'ABC123', '6543', 'systemId']) {
       assert.ok(!text.includes(secret), `leaked ${secret} in\n${text}`);
     }
+  });
+
+  it('names models and what it does not support', async () => {
+    cloud.msp = MSP.replace('<Heater><System-Id>3</System-Id>', '<Heater><System-Id>3</System-Id><Operation><Heater-Equipment><System-Id>20</System-Id><Heater-Type>PET_HEATER_GAS</Heater-Type></Heater-Equipment></Operation>')
+      .replace('<Name>Chlorinator</Name>', '<Name>Chlorinator</Name><Cell-Type>CELL_TYPE_T15</Cell-Type>')
+      .replace('<Relay>', '<CSAD><System-Id>40</System-Id><Name>Smith Acid</Name></CSAD><Relay>')
+      .replace('<Name>Home</Name>', '<Name>Home</Name><Relay><System-Id>30</System-Id><Name>Smith Path</Name></Relay>');
+    use(on);
+    await discover();
+    for (const part of ['Heater 1 (PET_HEATER_GAS', 'Chlorinator 1 (CELL_TYPE_T15)', 'Unknown to this plugin: CSAD', '[not supported yet]']) {
+      assert.ok(report().includes(part), `missing ${part} in\n${report()}`);
+    }
+    assert.ok(!report().includes('Smith'));
+    assert.equal(count("doesn't know what it is: CSAD"), 1);
+  });
+
+  it('comes once while sign-in fails, and in full once it works', async () => {
+    cloud.loginStatus = 401;
+    for (let i = 0; i < 3; i++) {
+      use(on);
+      await launch();
+    }
+    assert.equal(count('support report'), 1);
+    cloud.loginStatus = 200;
+    forgetSession();
+    use(on);
+    await launch();
+    assert.equal(count('support report'), 2);
   });
 
   it('is printed once per request, not at every start', async () => {

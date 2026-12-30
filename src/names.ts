@@ -14,12 +14,13 @@ export function distinctNames(items: Named[]): string[] {
   const count = new Map<string, number>();
   for (const { name } of items) count.set(key(name), (count.get(key(name)) ?? 0) + 1);
 
-  const used = new Set(items.filter((i) => i.fixed).map((i) => key(i.name)));
+  const isUnique = (name: string) => count.get(key(name)) === 1;
+  // A name that is free to stay as it is must not be taken by a changed one.
+  const used = new Set(items.filter((i) => i.fixed || isUnique(i.name)).map((i) => key(i.name)));
   return items.map(({ name, bowName, fixed }) => {
-    if (fixed) return name;
-    const collides = count.get(key(name))! > 1;
+    if (fixed || isUnique(name)) return name;
     const base =
-      collides && !key(name).startsWith(key(bowName)) ? `${bowName} ${name}` : name;
+      !key(name).startsWith(key(bowName)) ? `${bowName} ${name}` : name;
     let result = base;
     for (let n = 2; used.has(key(result)); n++) result = `${base} ${n}`;
     used.add(key(result));

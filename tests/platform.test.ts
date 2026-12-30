@@ -335,7 +335,7 @@ describe('bad cloud responses', () => {
     const before = platform.accessories.length;
     assert.equal(before, 6);
     cloud.msp = '<Response><MSPConfig><Backyard><Name>Home</Name></Backyard></MSPConfig></Response>';
-    await assert.rejects(discover(), /no bodies of water/);
+    await assert.rejects(discover(), /without any pool or spa/);
     assert.equal(platform.accessories.length, before);
   });
 
@@ -555,8 +555,17 @@ describe('plain messages (#34)', () => {
   });
 
   it('says when the settings are empty, even with logs off', () => {
+    makePlatform({ disableLogs: true, offTimers: [{ equipmentId: 1, minutes: 9999 }] });
+    assert.ok(logs.some((l) => l.includes('ignoring a timer to turn something off')));
     makePlatform({ disableLogs: true, password: '' });
     assert.match(logs.join(), /enter your OmniLogic email and password/);
+  });
+
+  it('does not blame the account when Hayward refuses to answer', async () => {
+    cloud.faults = [{ status: 200, data: status(5) }];
+    await launch();
+    assert.match(logs.join(), /Hayward refused to list your pools \(status 5\)/);
+    assert.doesNotMatch(logs.join(), /has no pool controller/);
   });
 
   it('says when the account has no controller', async () => {
@@ -570,7 +579,7 @@ describe('plain messages (#34)', () => {
     cloud.setReply = status(5, 'Pump is locked by me@example.com on site 1234567');
     await assert.rejects(write('Filter Pump', 'Switch', 'On', true));
     const [line] = logged('Filter Pump failed');
-    assert.match(line, /status 5: Pump is locked by/);
+    assert.match(line, /status 5: Pump is locked by \(hidden\) on \(hidden\)\)/);
     assert.doesNotMatch(line, /example\.com|1234567/);
   });
 
@@ -603,6 +612,7 @@ describe('private details stay out of the log (#30)', () => {
     ['escaped', (s) => `<Response><Parameter name="D">&lt;Site&gt;&lt;Address&gt;${s}&lt;/Address&gt;&lt;/Site&gt;</Parameter></Response>`],
     ['attribute', (s) => `<Response><Site address="${s}" Type="${s}"/></Response>`],
     ['known field', (s) => `<Response><Type>${s}</Type><Status>${s}</Status></Response>`],
+    ['refusal', (s) => status(5, `Refused for ${s}`)],
     ['JSON', (s) => JSON.stringify({ token: s })],
     ['truncated', (s) => `<Response><Parameters><Parameter name="Owner">${s}`],
     ['HTML', (s) => `<html><body>${s}</body></html>`],
@@ -667,9 +677,14 @@ describe('public text', () => {
     const all = Object.keys(schema.properties).filter((k) => k !== 'name').sort();
     const documented = [...readme.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1]).sort();
     assert.deepEqual(documented, all);
+    for (const [, key, value] of readme.matchAll(/^\| `(\w+)` \| `([^`]+)` \|/gm)) {
+      const standard = schema.properties[key].default;
+      if (standard !== undefined) assert.equal(value.replace(/^\[\]$/, ''), String(standard), key);
+    }
     const inForm = layout.flatMap((i: any) => i.items ?? i).map((i: any) => i.key ?? i).sort();
     // Still honoured in config.json, but hiding the log makes problems harder.
-    assert.deepEqual(inForm, all.filter((k) => k !== 'disableLogs'));
+    // Spillover is offered on the page itself, only if the controller has it.
+    assert.deepEqual(inForm, all.filter((k) => !['disableLogs', 'spilloverIds'].includes(k)));
   });
 
   it('uses plain words in the form', () => {
@@ -679,12 +694,37 @@ describe('public text', () => {
     }
   });
 
+  it('quotes only messages that the plugin prints', () => {
+    const source = readdirSync('src', { recursive: true })
+      .filter((f) => String(f).endsWith('.ts'))
+      .map((f) => readFileSync(path.join('src', String(f)), 'utf8'))
+      .join('\n')
+      .replace(/\$\{[^}]*\}/g, '...')
+      .replace(/\\'/g, "'");
+    const table = readFileSync('docs/troubleshooting.md', 'utf8').matchAll(/^\| (`.+?) \| /gm);
+    const quotes = [...table].flatMap(([, cell]) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+    assert.ok(quotes.length >= 8);
+    for (const quote of quotes.filter((q) => q !== 'HTTP 5xx')) {
+      assert.ok(source.includes(quote), quote);
+    }
+  });
+
+  it('is found by what owners search for', () => {
+    // The rule of the Homebridge UI (5.31): a word that is one of the keywords,
+    // or part of the name or description.
+    const { name, description, keywords } = JSON.parse(readFileSync('package.json', 'utf8'));
+    for (const search of ['omnilogic', 'hayward', 'pool', 'spa']) {
+      assert.ok(keywords.includes(search) || `${name} ${description}`.toLowerCase().includes(search), search);
+    }
+  });
+
   it('has no broken links between its pages', () => {
     const slug = (h: string) => h.toLowerCase().replace(/[^\w\s-]/g, '').trim().replace(/\s/g, '-');
     const pages = ['README.md', 'CONTRIBUTING.md', 'SECURITY.md', ...readdirSync('docs').map((f) => `docs/${f}`)];
     for (const page of pages) {
       const text = readFileSync(page, 'utf8');
-      for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+      for (const [, a, b] of text.matchAll(/\]\(([^)\s]+)\)|^\[[^\]]+\]: (\S+)$/gm)) {
+        const link = a ?? b;
         const own = link.replace('https://github.com/kzaky/OmniLogic/blob/main/', '/');
         if (/^https?:/.test(own)) continue;
         const [file, anchor] = own.split('#');

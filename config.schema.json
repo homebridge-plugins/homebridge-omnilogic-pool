@@ -228,6 +228,15 @@
         },
         "description": "Equipment IDs of variable-speed pumps to show with a speed slider instead of a switch. The IDs are in the Homebridge log each time the plugin starts. Apple Home shows these pumps as fans, so \"turn off the fans\" also stops the pump. Not yet tried on a real pump."
       },
+      "spilloverIds": {
+        "title": "Spillover Switches",
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "title": "Equipment ID"
+        },
+        "description": "Equipment IDs of the pools or spas that get a spillover switch. Experimental: not yet tried on a real pool. If your valve is plumbed in reverse, on can stop the spillover instead."
+      },
       "showAirTemperature": {
         "title": "Air Temperature",
         "type": "boolean",

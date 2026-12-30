@@ -27,12 +27,14 @@ import { showsForLight, unavailableShows } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
 import { PumpSliderAccessory } from './accessories/pump-slider-accessory';
+import { SpilloverAccessory } from './accessories/spillover-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
 import { TemperatureSensorAccessory } from './accessories/temperature-sensor-accessory';
 import { BaseAccessory } from './accessories/base-accessory';
 import { RefusedError, SignInError } from './errors';
 import { OFF_TIMER_CHECK_MS } from './accessories/off-timer';
 import { F_MAX, F_MIN, fireReason, usableRange } from './safety';
+import { spilloverPump } from './spillover';
 import { BodyOfWater, EquipmentRef } from './xml-utils';
 import { PoolAlertAccessory, SpaReadyAccessory } from './accessories/alert-accessory';
 import { isReportDue, markReportPrinted, supportReport } from './support-report';
@@ -47,6 +49,9 @@ const ALARM_REFUSED_GAP_MS = 6 * 60 * 60_000;
 const SENSORS = new Set<AccessoryContext['kind']>([
   'temperature', 'airTemperature', 'spaReady', 'poolAlert',
 ]);
+
+/** Equipment IDs to hide don't apply to these. */
+const HAS_OWN_SETTING = new Set<AccessoryContext['kind']>(['spaReady', 'spillover']);
 
 export class OmniLogicPlatform implements DynamicPlatformPlugin {
   public readonly Service: typeof Service;
@@ -83,6 +88,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private alarmsNotBefore = -Infinity;
   private alarmsKnownAt = Date.now();
   private pollNotBefore = 0;
+  /** Hayward asked for this pause, so a command doesn't end it. */
+  private askedToWaitUntil = 0;
+  private saidUnknownState = false;
   private otherSite: { id: number; count: number; since: number } | null = null;
 
   constructor(
@@ -173,6 +181,21 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     return [2, 3, 4].includes(Number(snap.byId.get(0)?.['@_state']));
   }
 
+  private unknownStates = 0;
+
+  /** Say once that service mode can't be recognized. */
+  private checkServiceState(snap: TelemetrySnapshot): void {
+    const state = snap.byId.get(0)?.['@_state'];
+    const isKnown = /^[0-4]$/.test(String(state ?? ''));
+    this.unknownStates = isKnown ? 0 : this.unknownStates + 1;
+    // One reply can leave it out.
+    if (this.unknownStates < 2 || this.saidUnknownState) return;
+    this.saidUnknownState = true;
+    this.log.warn(
+      `OmniLogic: the controller ${state ? "reports a state this plugin doesn't know" : "doesn't report its state"}, so the plugin can't tell when it is in service mode. Cut the power before anyone works on the equipment.`,
+    );
+  }
+
   /** How long the owner lets this run, or undefined. */
   offAfterMinutes(equipmentId: number): number | undefined {
     return this.offTimers.get(equipmentId);
@@ -185,7 +208,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       if (id > 0 && minutes >= 1 && minutes <= 1440 && !this.offTimers.has(id)) {
         this.offTimers.set(id, minutes);
       } else if (row && Object.keys(row).length) {
-        this.log.warn(
+        this.realLog.warn(
           this.offTimers.has(id)
             ? `OmniLogic: Equipment ID ${id} has more than one timer to turn it off. The plugin uses the first.`
             : 'OmniLogic: ignoring a timer to turn something off. It needs an Equipment ID and 1 to 1440 minutes.',
@@ -206,7 +229,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           `OmniLogic: "${tile.displayName}" turns off ${minutes} minutes after you turn it on in Apple Home.`,
         );
       } else {
-        this.log.warn(
+        this.realLog.warn(
           `OmniLogic: the timer for Equipment ID ${id} does nothing, because no light, pump, heater or relay in Apple Home has that ID.`,
         );
       }
@@ -254,10 +277,10 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   /** The full report, or what went wrong if the pool can't be loaded. */
   private printReport(problem?: string): void {
     const folder = this.hbApi.user.persistPath();
-    if (!isReportDue(folder, !!this.config.printSupportReport)) return;
-    if (problem === undefined) markReportPrinted(folder);
-    else if (this.printedProblem) return;
-    else this.printedProblem = true;
+    if (!isReportDue(folder, !!this.config.printSupportReport, problem !== undefined)) return;
+    if (problem !== undefined && this.printedProblem) return;
+    this.printedProblem = problem !== undefined;
+    markReportPrinted(folder, problem !== undefined);
     this.realLog.info(
       '\n' +
         supportReport({
@@ -283,7 +306,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.refreshTimer = null;
       // One already under way may have started before the command.
       const earlier = this.refreshing ?? Promise.resolve();
-      earlier.catch(() => undefined).then(() => this.refreshTelemetry()).catch((err) => {
+      earlier.catch(() => undefined).then(() => {
+        if (Date.now() >= this.askedToWaitUntil) return this.refreshTelemetry();
+      }).catch((err) => {
         this.log.debug('OmniLogic post-set refresh failed:', err.message);
       });
     }, 1500);
@@ -307,6 +332,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         Math.min(this.pollSeconds * 1000 * 2 ** this.pollFailures, 300_000);
       this.pollFailures += 1;
       this.pollNotBefore = Date.now() + wait;
+      // For sign-in, the session keeps to its own waits.
+      if (err.retryInMs && !(err instanceof SignInError)) this.askedToWaitUntil = this.pollNotBefore;
       // Say it once per outage, not on every poll.
       if (!this.telemetryFailing) {
         this.telemetryFailing = true;
@@ -330,6 +357,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private broadcast(snap: TelemetrySnapshot): void {
     this.latestTelemetry = snap;
+    this.checkServiceState(snap);
     for (const handler of this.handlers.values()) {
       try {
         handler.receive(snap);
@@ -449,6 +477,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         `OmniLogic: found but not supported yet, because it is in the yard and not at a pool: ${e.kind} "${e.name}" (Equipment ID ${e.systemId}${about && `, ${about}`}).${fire}`,
       );
     }
+    if (topology.unknown.length) {
+      this.log.info(
+        `OmniLogic: found, but this plugin doesn't know what it is: ${topology.unknown.join(', ')}. Please open an issue with this line.`,
+      );
+    }
   }
 
   private logUnavailableShows(): void {
@@ -457,7 +490,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       .map(({ context: c }) => ({ type: c.lightType, v2: c.lightV2 }));
     const missing = unavailableShows(this.config.lightShows ?? [], lights);
     if (lights.length && missing.length) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: skipped these light shows, because no light in Apple Home has them: ${missing.join(', ')}.`,
       );
     }
@@ -478,7 +511,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const ownerF =
       this.config.temperatureUnits === 'C' ? (setting * 9) / 5 + 32 : setting;
     if (!(ownerF >= min)) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: ignoring the maximum ${isSpa ? 'spa' : 'pool'} temperature of ${setting}, because it is below the lowest this heater accepts. Check it matches your Temperature Units setting.`,
       );
       return { min, max };
@@ -531,8 +564,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     const found: { ctx: AccessoryContext; wanted: boolean }[] = [];
     const sensors = cfg.waterTemperatureSensors ?? 'all';
 
+    for (const bow of topology.bows) this.fillGaps(topology.mspSystemId, bow);
     for (const bow of topology.bows) {
-      this.fillGaps(topology.mspSystemId, bow);
       const add = (
         kind: AccessoryContext['kind'],
         e: EquipmentRef,
@@ -560,9 +593,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           },
           ...extra,
         };
-        // Spa Ready shares its ID with the water temperature, which is what
-        // hiding that ID is for. It has its own setting.
-        const wanted = shown && (kind === 'spaReady' || !this.hiddenIds.has(e.systemId));
+        // These share their ID with the water temperature, which is what hiding
+        // that ID is for. They have their own setting.
+        const wanted = shown && (HAS_OWN_SETTING.has(kind) || !this.hiddenIds.has(e.systemId));
         const canBurn = kind === 'pump' || kind === 'relay';
         const allowed = !canBurn || this.allowFire(e, ctx);
         if (ctx.fire) ctx.slider = undefined;
@@ -613,6 +646,18 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           '',
           { heaterIds: bow.heaters.map((h) => h.systemId) },
         );
+      }
+      if (cfg.spilloverIds?.includes(bow.systemId)) {
+        const spillover = spilloverPump(topology, bow);
+        if ('pump' in spillover) {
+          const { pump } = spillover;
+          add('spillover', { systemId: bow.systemId, name: `${bow.name} Spillover` }, true, '', {
+            pumpId: pump.systemId,
+            ...this.pumpLimits(pump, bow),
+          });
+        } else {
+          this.realLog.warn(`OmniLogic: no spillover switch for ${bow.name}, because ${spillover.why}.`);
+        }
       }
     }
     if (cfg.showSpaReady && !found.some(({ ctx }) => ctx.kind === 'spaReady')) {
@@ -683,10 +728,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         ? 'the controller does not list it as variable speed'
         : limits.max === undefined && 'the controller sent no usable speed limits';
     if (why) {
-      this.log.warn(`OmniLogic: no speed slider for ${pump.name || bow.name}, because ${why}.`);
+      this.realLog.warn(`OmniLogic: no speed slider for ${pump.name || bow.name}, because ${why}.`);
       return limits;
     }
     const minimums = bow.heaters.map((h) => h.minPumpSpeed ?? 0);
+    if (bow.heaters.some((h) => h.minPumpSpeed === undefined)) {
+      this.log.warn(
+        `OmniLogic: the controller doesn't say how fast ${pump.name || bow.name} must run for the heater, so don't slow it down while heating.`,
+      );
+    }
     return {
       ...limits,
       slider: true,
@@ -812,9 +862,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         listed.has(a.UUID) ||
         // Another controller can use the same IDs for other equipment.
         (this.hiddenIds.has(c?.equipmentId) &&
-          c.kind !== 'spaReady' &&
+          !HAS_OWN_SETTING.has(c.kind) &&
           c.mspSystemId === this.mspSystemId) ||
-        this.isKindOff(c?.kind) ||
+        this.isTurnedOff(c) ||
         // The same thing now has a tile of another type.
         (!SENSORS.has(c?.kind) && slots.has(slot(c)));
       (isUnwanted ? remove : missing).push(a);
@@ -825,7 +875,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
       this.log.warn(
         `OmniLogic: the controller no longer lists "${a.displayName}". Its tile stays, so you keep its room and automations. If it is gone for good, ${
           a.context?.mspSystemId === this.mspSystemId
-            ? `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
+            ? HAS_OWN_SETTING.has(a.context.kind)
+              ? `turn it off in the plugin settings${a.context.kind === 'spillover' ? ' (spilloverIds in config.json)' : ''}`
+              : `add Equipment ID ${a.context.equipmentId} to Hide Equipment IDs`
             : 'remove it under Remove Individual Accessories in the Homebridge settings, because it belongs to another pool'
         }.`,
       );
@@ -854,9 +906,11 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     }
   }
 
-  private isKindOff(kind: AccessoryContext['kind'] | undefined): boolean {
+  private isTurnedOff(ctx: AccessoryContext | undefined): boolean {
     const c = this.config;
-    switch (kind) {
+    switch (ctx?.kind) {
+      case 'spillover':
+        return !c.spilloverIds?.includes(ctx.bowId);
       case 'heater':
         return c.exposeHeaters === false;
       case 'light':
@@ -907,6 +961,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           ? new PumpSliderAccessory(this, accessory)
           : new SwitchAccessory(this, accessory);
         break;
+      case 'spillover':
+        handler = new SpilloverAccessory(this, accessory);
+        break;
       case 'temperature':
       case 'airTemperature':
         handler = new TemperatureSensorAccessory(this, accessory);
@@ -944,7 +1001,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
         ? Math.min(MAX_POLL_SECONDS, Math.max(MIN_POLL_SECONDS, n))
         : DEFAULT_POLL_SECONDS;
     if (seconds !== raw) {
-      this.log.warn(
+      this.realLog.warn(
         `OmniLogic: a check every ${raw} seconds isn't possible, so the plugin checks every ${seconds}.`,
       );
     }
@@ -969,6 +1026,7 @@ function tidy(config: OmniLogicPlatformConfig): OmniLogicPlatformConfig {
     ...config,
     hideEquipmentIds: ids(config?.hideEquipmentIds),
     notFireEquipmentIds: ids(config?.notFireEquipmentIds),
+    spilloverIds: ids(config?.spilloverIds),
     pumpSliderEquipmentIds: ids(config?.pumpSliderEquipmentIds),
     lightShows: asList(config?.lightShows).filter((name) => typeof name === 'string'),
   };

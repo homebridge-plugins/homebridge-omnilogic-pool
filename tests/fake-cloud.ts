@@ -49,6 +49,7 @@ const COMMANDS: Record<string, Record<string, Rule>> = {
   SetHeaterEnable: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Enabled: bool },
   SetUIHeaterCmd: { MspSystemID: site, PoolID: id, HeaterID: id, Version: version, Temp: int(50, 104) },
   SetUIEquipmentCmd: { MspSystemID: site, PoolID: id, EquipmentID: id, IsOn: int(0, 100), ...schedule },
+  SetUISpilloverCmd: { MspSystemID: site, Version: version, PoolID: id, Speed: int(0, 100), ...schedule },
   SetStandAloneLightShow: { MspSystemID: site, PoolID: id, LightID: id, ...look, Reserved: byte(0, 0), ...schedule },
   SetStandAloneLightShowV2: { MspSystemID: site, Version: version, PoolID: id, LightID: id, ...look, ...schedule },
 };
@@ -89,6 +90,8 @@ export class FakeCloud {
   backyardState = '1';
   airTemp = '77';
   filterState: number | null = null;
+  /** More about the filter pump, such as its valve. */
+  filterMore = '';
   telemetryDown = false;
   /** Replies to give, once each, before answering normally. */
   faults: Reply[] = [];
@@ -116,7 +119,7 @@ export class FakeCloud {
     const s = this.state;
     return `<STATUS version="1.0"><Backyard systemId="${this.sites[0]}" statusVersion="12" airTemp="${this.airTemp}" status="4" state="${this.backyardState}"/>
       <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
-      <Filter systemId="2" filterState="${this.filterState ?? (s.filterSpeed ? 1 : 0)}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}"/>
+      <Filter systemId="2" filterState="${this.filterState ?? (s.filterSpeed ? 1 : 0)}" filterSpeed="${s.filterSpeed}" lastSpeed="${s.lastSpeed}" ${this.filterMore}/>
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}

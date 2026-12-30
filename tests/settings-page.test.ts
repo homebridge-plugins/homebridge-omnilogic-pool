@@ -47,7 +47,7 @@ describe('Find my pool', () => {
     assert.deepEqual(reply.items.map((i) => i.name), [
       'Pool Heater', 'Pool Light', 'Filter Pump', 'Chlorinator', 'Waterfall', 'Deck Jets', 'Fire Pit',
       'Fire Truck Slide', 'Pool Water Temperature', 'Spa Heater', 'Spa Light', 'Step Light', 'Jets',
-      'Torch Pump', 'Spa Water Temperature', 'Air Temperature',
+      'Torch Pump', 'Spa Water Temperature', 'Spa Spillover', 'Air Temperature',
     ]);
     assert.deepEqual(reply.unsupported, ['Garden Lights']);
     assert.deepEqual(cloud.violations, []);
@@ -71,8 +71,10 @@ describe('Find my pool', () => {
     assert.match(await message({ ...LOGIN, password: 'c' }), /Check its internet connection/);
     cloud.loginError = null;
     cloud.sites = [9];
-    cloud.msp = status(1, 'secret street 5');
+    cloud.msp = '<Response><Owner>secret street 5</Owner></Response>';
     assert.match(await message({ ...LOGIN, password: 'd' }), /does not understand/);
+    cloud.msp = status(1, 'secret street 5');
+    assert.match(await message({ ...LOGIN, password: 'e' }), /^Hayward refused to describe your pool \(status 1\)\.$/);
     assert.match(await message({}), /Enter your OmniLogic email and password/);
   });
 
@@ -233,7 +235,7 @@ describe('the page server in the packed plugin', () => {
       const { payload } = await next();
       seen.push(payload.data.ok ? `${payload.data.items.length} items` : payload.data.message);
     }
-    assert.match(seen.join('\n'), /^Hayward rejected.*\n.*could not look up.*\n.*no pool controller.*\n16 items$/);
+    assert.match(seen.join('\n'), /^Hayward rejected.*\n.*could not look up.*\n.*no pool controller.*\n17 items$/);
     child.disconnect();
     await ended;
     assert.match(output(), /^(Incoming Request: \/find\n){4}$/);

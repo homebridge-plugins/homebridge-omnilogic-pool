@@ -41,6 +41,8 @@ describe('what the settings page ticks', () => {
     { showFireFeatures: true },
     { notFireEquipmentIds: [8, 9] },
     { showFireFeatures: true, exposeRelays: false },
+    { spilloverIds: [20] },
+    { spilloverIds: [20, 1], hideEquipmentIds: [20], waterTemperatureSensors: 'none' },
   ];
   for (const config of SETTINGS) {
     it(`matches the tiles for ${JSON.stringify(config)}`, async () => {
@@ -101,6 +103,18 @@ describe('what the settings page ticks', () => {
     assert.ok(!tiles().includes('Spa Water Temperature'));
   });
 
+  it('ticks spillover without touching the water temperature with the same ID', async () => {
+    await start();
+    const before = tiles();
+    const on = await choose({}, 'Spa Spillover', true);
+    assert.deepEqual(on, { spilloverIds: [20] });
+    assert.deepEqual(tiles(), [...before, 'Spa Spillover'].sort());
+    const noTemp = await choose(on, 'Spa Water Temperature', false);
+    assert.ok(tiles().includes('Spa Spillover'));
+    await choose(noTemp, 'Spa Spillover', false);
+    assert.deepEqual(tiles(), before.filter((n) => n !== 'Spa Water Temperature'));
+  });
+
   it('names every tile that a setting takes away', async () => {
     await start();
     const names = (config: Config) => choices.removed(config, items()).map((i: PageItem) => i.name);
@@ -140,9 +154,11 @@ describe('what the settings page ticks', () => {
 
   it('keeps settings the full form does not know, and drops emptied ones', () => {
     const { schema } = JSON.parse(readFileSync('config.schema.json', 'utf8'));
-    const config = { name: 'P', maxSpaTemperature: 90, _bridge: { port: 1 }, extra: 1 };
+    const config = { name: 'P', maxSpaTemperature: 90, _bridge: { port: 1 }, extra: 1, disableLogs: true, spilloverIds: [20] };
     const next = { ...config, ...choices.fromForm(schema, { name: 'Q' }) };
-    assert.deepEqual(JSON.parse(JSON.stringify(next)), { name: 'Q', _bridge: { port: 1 }, extra: 1 });
+    assert.deepEqual(JSON.parse(JSON.stringify(next)), {
+      name: 'Q', _bridge: { port: 1 }, extra: 1, disableLogs: true, spilloverIds: [20],
+    });
   });
 
   it('starts only a new setup with the chlorinator off', async () => {

@@ -108,6 +108,7 @@ export class OmniLogicApi {
     ]);
     const items = [deepFind(parseXml(xml), 'Item') ?? []].flat();
     if (!items.length) {
+      requireAccepted(xml, 'list your pools');
       this.log.warn(
         'OmniLogic: Hayward sent no site. Its answer was:\n' +
           this.describe(xml).slice(0, 1000),
@@ -137,13 +138,14 @@ export class OmniLogicApi {
     ]);
     const inner = extractEmbeddedPayload(xml, ['MSPConfig', 'Backyard']);
     if (!inner) {
-      throw new Error('OmniLogic: unable to parse MSP config response.');
+      requireAccepted(xml, 'describe your pool');
+      throw new Error('Hayward sent a description of your pool that could not be read.');
     }
     const topology = buildTopology(mspSystemId, inner);
     if (topology.bows.length === 0) {
       // Accepting this would unregister every accessory, and with them the
       // user's rooms, scenes and automations. Fail so discovery retries.
-      throw new Error('OmniLogic: MSP config contained no bodies of water.');
+      throw new Error('Hayward sent a description of your pool without any pool or spa in it.');
     }
     return topology;
   }
@@ -157,7 +159,7 @@ export class OmniLogicApi {
       parseXml(xml);
     const byId = statusById(inner);
     if (byId.size === 0) {
-      throw new Error('OmniLogic: telemetry response contained no equipment.');
+      throw new Error('Hayward sent a status without any equipment in it.');
     }
     return { timestamp: Date.now(), byId, raw: inner };
   }
@@ -224,6 +226,22 @@ export class OmniLogicApi {
       { name: 'PoolID', dataType: 'int', value: bowId },
       { name: 'EquipmentID', dataType: 'int', value: equipmentId },
       { name: 'IsOn', dataType: 'int', value },
+      ...NO_SCHEDULE,
+    ], deadline);
+  }
+
+  /** Let water spill from the spa into the pool at this pump speed; 0 stops it. */
+  async setSpillover(
+    mspSystemId: number,
+    bowId: number,
+    speed: number,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
+  ): Promise<void> {
+    await this.callMutation('SetUISpilloverCmd', [
+      { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
+      { name: 'Version', dataType: 'String', value: '0' },
+      { name: 'PoolID', dataType: 'int', value: bowId },
+      { name: 'Speed', dataType: 'int', value: speed },
       ...NO_SCHEDULE,
     ], deadline);
   }
@@ -401,6 +419,12 @@ function extractSafely(xml: string): any[] {
 }
 
 /** Start `run` if there is time left, and stop waiting for it when there isn't. */
+/** A refusal inside a normal reply says nothing about the account or pool. */
+function requireAccepted(xml: string, what: string): void {
+  const status = firstNumber(extractParameters(xml), 'Status');
+  if (status) throw new HaywardError(`Hayward refused to ${what} (status ${status}).`);
+}
+
 async function before<T>(deadline: Deadline, run: () => Promise<T>): Promise<T> {
   const late = () => new HaywardError('Hayward did not answer in time.');
   const left = deadline.at - Date.now();

@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.2.0-beta.3/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
 
 # Hayward OmniLogic Pool for Homebridge
 
@@ -6,13 +6,16 @@
 
 Turn on the spa light from your phone, ask Siri to warm the pool, or start the
 waterfall when guests arrive. If the OmniLogic app works for you, you have what
-you need. There is no controller IP address to find.
+you need: there is no controller IP address to find. It needs the internet,
+because it works through Hayward's cloud.
 
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=flat-square&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/npm/l/homebridge-omnilogic-pool?style=flat-square)](https://github.com/kzaky/OmniLogic/blob/main/LICENSE)
 
-[Automations and Siri](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md) ·
+[Siri](https://github.com/kzaky/OmniLogic/blob/main/docs/siri.md) ·
+[Light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md) ·
+[Automations and alerts](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md) ·
 [Troubleshooting](https://github.com/kzaky/OmniLogic/blob/main/docs/troubleshooting.md) ·
 [Which plugin suits you?](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md) ·
 [What's new](https://github.com/kzaky/OmniLogic/blob/main/CHANGELOG.md)
@@ -50,12 +53,12 @@ Your equipment is found and added for you.
 | Heater | Thermostat | Turn on and off, set the temperature |
 | Pump | Switch | Turn on at its usual speed, and off |
 | Variable-speed pump, if you choose | Fan with a slider | Also set the speed |
-| ColorLogic light | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
+| Pool light (ColorLogic, and Pentair or Zodiac if your controller runs it) | Light | On and off, color, brightness on lights that support it, and a switch for each show you pick |
 | Waterfall or other relay | Switch | On and off |
 | Chlorinator | Switch | On and off (not confirmed on a real chlorinator) |
 | Water temperature | Temperature sensor | See it for the pool and the spa |
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
-| Spa Ready, if you choose | Contact sensor | Get a notification when the spa is warm |
+| Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
 | Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
 
 **Turn things off by themselves:** set a time for any light, pump, heater or
@@ -64,9 +67,10 @@ in Apple Home.
 
 **About light colors:** these lights have a fixed set of colors, so the plugin
 picks the closest one your light has, and the color wheel moves to it. "Hey Siri,
-set the pool light to blue" gives you Deep Blue Sea. The wheel never starts a
+set the pool light to blue" gives you Deep Blue Sea on a ColorLogic light. The wheel never starts a
 moving show such as Mardi Gras; pick those under **Light Colors and Shows** to
 get a switch for each.
+[More about light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md)
 
 ## Know before you rely on it
 
@@ -75,7 +79,7 @@ get a switch for each.
   [another plugin suits you better](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md).
 - **When Hayward stops answering, tiles show No Response** after about two
   minutes, the next time Apple Home asks. Some screens can keep showing an
-  older value.
+  older value, or a default such as "off".
 - **"Heat" means the heater is switched on,** not that it is burning right now.
 - **While the pump is off, the last real water temperature is shown.** The
   controller can only measure water that flows past its sensor.
@@ -107,12 +111,13 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `exposeHeaters` | `true` | Show heaters |
 | `maxPoolTemperature` | controller's limit | Highest temperature Apple Home can set for the pool |
 | `maxSpaTemperature` | controller's limit | The same for the spa |
-| `temperatureUnits` | `F` | `F` or `C`, for the two settings above |
+| `temperatureUnits` | `F` | `F` or `C`, for the two settings above and the heater tile |
 | `exposePumps` | `true` | Show pumps |
 | `pumpSliderEquipmentIds` | `[]` | Variable-speed pumps to show with a speed slider |
 | `exposeRelays` | `true` | Show waterfalls and other relays |
 | `exposeChlorinator` | `true` | Show the chlorinator. New setups made on the settings page start with it off |
 | `waterTemperatureSensors` | `all` | `all`, `pool` or `none` |
+| `spilloverIds` | `[]` | Pools or spas that get a spillover switch. Experimental; set it with **Change what appears**. For a timer, use the pool's or spa's ID, not the pump's |
 | `showAirTemperature` | `false` | Show the air temperature |
 | `showSpaReady` | `false` | Add the Spa Ready sensor |
 | `showPoolAlert` | `false` | Add the Pool Needs Attention sensor |
@@ -149,4 +154,5 @@ the plugin starts.
 
 Unofficial. Not made, endorsed or supported by Hayward Industries, Inc.
 "Hayward" and "OmniLogic" are trademarks of their respective owners. Use it at
-your own risk. [Apache-2.0](https://github.com/kzaky/OmniLogic/blob/main/LICENSE)
+your own risk. [Apache-2.0](https://github.com/kzaky/OmniLogic/blob/main/LICENSE),
+including the logo

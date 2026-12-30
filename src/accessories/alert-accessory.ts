@@ -113,8 +113,10 @@ export class PoolAlertAccessory extends AlertAccessory {
 
   protected isKnown(): boolean {
     if (this.ctx.alertOpen === undefined) return false;
-    // Without the alarms, "closed" would be a guess.
-    return !this.platform.alarms.failing || this.platform.isBeingServiced();
+    // Without the alarms, "closed" would be a guess, also just after a restart.
+    // An alert that was open may well still be.
+    const { count, failing } = this.platform.alarms;
+    return count !== undefined || this.platform.isBeingServiced() || (this.isOpen && !failing);
   }
 
   protected onNewTelemetry(): void {

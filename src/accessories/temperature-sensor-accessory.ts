@@ -28,7 +28,11 @@ export class TemperatureSensorAccessory extends BaseAccessory {
 
   onTelemetry(snap: TelemetrySnapshot): void {
     const tempF = this.ctx.kind === 'airTemperature' ? airTempF(snap) : this.waterTempF(snap);
-    if (tempF === undefined) return;
+    if (tempF === undefined) {
+      // Air is always there to measure, so without a reading the sensor is broken.
+      if (this.ctx.kind === 'airTemperature') this.accessory.context.lastTempC = undefined;
+      return;
+    }
     this.accessory.context.lastTempC =
       Math.round((((tempF - 32) * 5) / 9) * 10) / 10;
     this.publish();

@@ -13,7 +13,7 @@ export const BIG_POOL = `<Response><MSPConfig><Backyard><System-Id>0</System-Id>
     <Relay><System-Id>9</System-Id><Name>Fire Truck Slide</Name><Function>RLY_WATER_SLIDE</Function></Relay>
     <Chlorinator><System-Id>6</System-Id><Name>Chlorinator</Name></Chlorinator>
   </Body-of-water>
-  <Body-of-water><System-Id>20</System-Id><Name>Spa</Name><Type>BOW_SPA</Type>
+  <Body-of-water><System-Id>20</System-Id><Name>Spa</Name><Type>BOW_SPA</Type><Supports-Spillover>yes</Supports-Spillover>
     <Heater><System-Id>21</System-Id></Heater>
     <Pump><System-Id>22</System-Id><Name>Jets</Name><Type>PMP_SINGLE_SPEED</Type></Pump>
     <Pump><System-Id>23</System-Id><Name>Torch Pump</Name><Type>PMP_VARIABLE_SPEED_PUMP</Type>

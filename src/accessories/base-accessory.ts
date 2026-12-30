@@ -146,7 +146,7 @@ export abstract class BaseAccessory {
 
   /** Never show a guessed "off" for something that can heat or run dry. */
   private get mustBeSure(): boolean {
-    return ['heater', 'filter', 'pump'].includes(this.ctx.kind);
+    return ['heater', 'filter', 'pump', 'spillover'].includes(this.ctx.kind);
   }
 
   protected readValue<T>(source: OptimisticValue<T>): T {
