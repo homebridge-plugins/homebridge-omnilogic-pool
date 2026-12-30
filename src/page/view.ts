@@ -37,6 +37,8 @@ export interface PageWater {
   tempF?: number;
   /** When that was measured, if the water isn't being measured now. */
   tempFrom?: number;
+  /** When it should reach what the heater is set to, judged by how fast it warms. */
+  readyAt?: number;
 }
 
 export interface PageState {
@@ -76,16 +78,69 @@ const inRange = (value: unknown, min: number, max: number): number | undefined =
   return n !== undefined && n >= min && n <= max ? n : undefined;
 };
 
-/** Keeps the last water temperatures, because a still pump measures nothing. */
+const MINUTE = 60_000;
+/** A gap this long means the plugin missed part of the warming. */
+const WARMING_GAP_MS = 10 * MINUTE;
+const WARMING_STEPS = 5;
+
+/**
+ * Keeps the last water temperatures, because a still pump measures nothing,
+ * and how fast each water warms while its heater burns.
+ */
 export class PageView {
   private readonly lastTemps = new Map<number, { f: number; at: number }>();
+  /**
+   * The moments the reading went up by a degree or more, since the heater
+   * began to burn. The first entry is only where it started: the controller
+   * reports whole degrees, so nobody knows how long it had been at that one.
+   */
+  private readonly warming = new Map<number, { steps: { f: number; at: number }[]; seenAt: number }>();
 
   /** Call this for every status, whether or not anyone looks at the page. */
-  note(snap: TelemetrySnapshot): void {
+  note(snap: TelemetrySnapshot, topology?: BackyardTopology | null): void {
     for (const [id, node] of snap.byId) {
       const f = measuredF(node);
       if (f !== undefined) this.lastTemps.set(id, { f, at: snap.timestamp });
     }
+    for (const bow of topology?.bows ?? []) this.noteWarming(bow, snap);
+  }
+
+  private noteWarming(bow: BodyOfWater, snap: TelemetrySnapshot): void {
+    const f = measuredF(snap.byId.get(bow.systemId));
+    const at = snap.timestamp;
+    if (f === undefined || !bow.heaters.some((h) => burning(h, snap))) {
+      this.warming.delete(bow.systemId);
+      return;
+    }
+    const known = this.warming.get(bow.systemId);
+    const last = known?.steps.at(-1);
+    if (!known || !last || at - known.seenAt > WARMING_GAP_MS || at < known.seenAt || f < last.f) {
+      this.warming.set(bow.systemId, { steps: [{ f, at }], seenAt: at });
+      return;
+    }
+    known.seenAt = at;
+    if (f > last.f) {
+      known.steps.push({ f, at });
+      // Keep where it started out of the sums: drop from the second entry.
+      if (known.steps.length > WARMING_STEPS + 1) known.steps.splice(1, 1);
+    }
+  }
+
+  /**
+   * Two moments at which it got warmer give a pace. Fewer give none, and so
+   * does a pace that says it should have been there already.
+   */
+  private readyAt(bow: BodyOfWater, tempF: number, snap: TelemetrySnapshot, now: number): number | undefined {
+    const heater = bow.heaters.find((h) => burning(h, snap));
+    const targetF = heater && inRange(snap.byId.get(heater.systemId)?.['@_Current-Set-Point'], 32, 120);
+    const steps = this.warming.get(bow.systemId)?.steps.slice(1) ?? [];
+    const [first, last] = [steps[0], steps.at(-1)];
+    if (!targetF || !first || !last || last.at <= first.at || last.f !== tempF || targetF <= tempF) return undefined;
+    const msPerDegree = (last.at - first.at) / (last.f - first.f);
+    const at = last.at + (targetF - last.f) * msPerDegree;
+    if (at <= now || at - now > 12 * 60 * MINUTE) return undefined;
+    // "About": to five minutes, and never earlier than the sums say.
+    return Math.ceil(at / (5 * MINUTE)) * 5 * MINUTE;
   }
 
   read(source: PageSource): PageState {
@@ -108,17 +163,20 @@ export class PageView {
       airF: air === -1 ? undefined : air,
       waters: topology.bows
         .filter((bow) => !source.hiddenIds.has(bow.systemId))
-        .map((bow) => this.water(bow, snap)),
+        .map((bow) => this.water(bow, snap, source.isCurrent ? state.now : undefined)),
       items: topology.bows
         .flatMap((bow) => itemsOf(bow, snap, source))
         .filter((item) => !source.hiddenIds.has(item.id)),
     };
   }
 
-  private water(bow: BodyOfWater, snap: TelemetrySnapshot): PageWater {
+  private water(bow: BodyOfWater, snap: TelemetrySnapshot, now?: number): PageWater {
     const water = { id: bow.systemId, name: bow.name, isSpa: bow.type === 'BOW_SPA' };
     const tempF = measuredF(snap.byId.get(bow.systemId));
-    if (tempF !== undefined) return { ...water, tempF };
+    if (tempF !== undefined) {
+      const readyAt = now === undefined ? undefined : this.readyAt(bow, tempF, snap, now);
+      return readyAt === undefined ? { ...water, tempF } : { ...water, tempF, readyAt };
+    }
     const last = this.lastTemps.get(bow.systemId);
     return last ? { ...water, tempF: last.f, tempFrom: last.at } : water;
   }

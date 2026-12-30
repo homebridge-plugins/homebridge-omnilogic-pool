@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A pool page on your home network, to look at only.** Turn it on and set a
   passcode, then open it on any phone or computer at home.
+  While the heater burns it says about when the water will be ready, judged by
+  how fast it warms.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
 
 ## [1.2.0-beta.7] - 2026-12-30
 

@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { Passcode, clock } from '../src/page/passcode';
 import { isHomeAddress, isHomeHost } from '../src/page/server';
 import { clearLogs, cloud, launch, logged, logs, platform, poll, storage, use, write, idle, hb } from './harness';
+import { PageView } from '../src/page/view';
 
 // The whole plugin with a fake cloud, asked over real HTTP on this computer.
 
@@ -383,6 +384,92 @@ describe('what the pool page says', () => {
   });
 });
 
+describe('when the water will be ready', () => {
+  const MIN = 60_000;
+  const START = Date.UTC(2027, 5, 1, 18, 0);
+  const topology = {
+    mspSystemId: 9, backyardName: 'Home',
+    bows: [{
+      systemId: 2, name: 'Spa', type: 'BOW_SPA', heaters: [{ systemId: 3, name: '', burnerIds: [4] }],
+      lights: [], filters: [], pumps: [], chlorinators: [], relays: [],
+    }],
+  } as never;
+  const snap = (minute: number, f: number, more: { burner?: number; target?: number; flow?: number } = {}) => ({
+    timestamp: START + minute * MIN,
+    byId: new Map<number, object>([
+      [0, {}],
+      [2, { '@_waterTemp': f, '@_flow': more.flow ?? 1 }],
+      [3, { '@_Current-Set-Point': more.target ?? 102, '@_enable': 'yes' }],
+      [4, { '@_heaterState': more.burner ?? 1 }],
+    ]),
+  }) as never;
+  const source = (s: unknown, isCurrent = true) => ({
+    topology, snap: s, isCurrent, atHome: false, units: 'F', hiddenIds: new Set<number>(), notFireIds: new Set<number>(),
+    offAt: new Map<number, number>(), fireIds: new Set<number>(),
+  }) as never;
+  /** Feeds one reading a minute, and answers as the page would at the last one. */
+  function after(readings: [minute: number, f: number, more?: object][], isCurrent = true) {
+    const view = new PageView();
+    let last: unknown;
+    for (const [minute, f, more] of readings) view.note((last = snap(minute, f, more)), topology);
+    mock.timers.setTime((last as { timestamp: number }).timestamp);
+    return view.read(source(last, isCurrent)).waters[0];
+  }
+  const everyMinute = (from: number, to: number, f: number): [number, number][] =>
+    Array.from({ length: to - from }, (_, i) => [from + i, f]);
+
+  it('takes the pace from two moments at which it got warmer', () => {
+    // 96 from the start, 97 at minute 3, 98 at minute 7: four minutes a degree.
+    const water = after([...everyMinute(0, 3, 96), ...everyMinute(3, 7, 97), [7, 98]]);
+    assert.equal(water.tempF, 98);
+    // Four more degrees take 16 minutes: 18:23, said as 18:25.
+    assert.equal(water.readyAt, START + 25 * MIN);
+  });
+
+  it('says nothing after one step, because nobody knows how long the first degree took', () => {
+    assert.equal(after([...everyMinute(0, 3, 96), [3, 97]]).readyAt, undefined);
+    assert.equal(after(everyMinute(0, 30, 96)).readyAt, undefined);
+  });
+
+  it('follows the pace as it changes, by the last five steps', () => {
+    // Two minutes a degree at first, then ten minutes a degree.
+    const fast: [number, number][] = [[0, 80], [2, 81], [4, 82], [6, 83]];
+    const slow: [number, number][] = [16, 26, 36, 46, 56].map((minute, i) => [minute, 84 + i]);
+    const water = after([...fast, ...slow]);
+    assert.equal(water.tempF, 88);
+    // The last five steps: 84 at 16 to 88 at 56. 14 more degrees take 140 minutes,
+    // to minute 196, said as 200.
+    assert.equal(water.readyAt, START + 200 * MIN);
+  });
+
+  it('starts again when the heater stops, the water cools, no water flows or the plugin missed a while', () => {
+    const warm: [number, number][] = [[0, 96], [3, 97], [7, 98]];
+    assert.equal(after([...warm, [8, 98, { burner: 0 }], [9, 98]]).readyAt, undefined);
+    assert.equal(after([...warm, [8, 97], [9, 98]]).readyAt, undefined);
+    assert.equal(after([...warm, [8, 98, { flow: 0 }], [9, 98]]).readyAt, undefined);
+    assert.equal(after([...warm, [19, 98]]).readyAt, undefined);
+    assert.equal(after([...warm, [8, 98]]).readyAt, START + 25 * MIN);
+  });
+
+  it('says nothing when it is there, overdue, more than half a day away, or old', () => {
+    const warm: [number, number][] = [[0, 96], [3, 97], [7, 98]];
+    assert.equal(after([...warm, [8, 98, { target: 98 }]]).readyAt, undefined);
+    assert.equal(after([...warm, [8, 98, { target: 96 }]]).readyAt, undefined);
+    // At four minutes a degree, 99 was due at minute 11.
+    assert.equal(after([...warm, ...everyMinute(8, 12, 98).map(([m, f]) => [m, f, { target: 99 }] as [number, number, object])]).readyAt, undefined);
+    assert.equal(after([[0, 50], [5, 51], [9 * 60, 52, {}]]).readyAt, undefined);
+    assert.equal(after([[0, 60], [400, 61], [800, 62]].map(([m, f]) => [m, f] as [number, number])).readyAt, undefined);
+    assert.equal(after(warm, false).readyAt, undefined);
+  });
+
+  it('is never earlier than the sums say', () => {
+    // 97 at 3, 98 at 6: three minutes a degree, 4 degrees: 18:18 exactly, said as 18:20.
+    assert.equal(after([[0, 96], [3, 97], [6, 98]]).readyAt, START + 20 * MIN);
+    // 1 degree to go: 18:09, said as 18:10.
+    assert.equal(after([[0, 96], [3, 97], [6, 98, { target: 99 }]]).readyAt, START + 10 * MIN);
+  });
+});
+
 describe('the words on the pool page', () => {
   const read = (file: string) => readFileSync(path.join(__dirname, '..', 'pool-page', file), 'utf8');
   const Words = vm.runInNewContext(`${read('words.js')}; Words`, { Date });
@@ -394,6 +481,11 @@ describe('the words on the pool page', () => {
   it('says how the water is', () => {
     assert.equal(say({}), 'Heating to 102°');
     assert.equal(say({}, spa, { units: 'C' }), 'Heating to 39°');
+    const soon = Date.now() + 3_600_000;
+    assert.match(say({}, { ...spa, readyAt: soon }, { now: Date.now() }), /^Heating to 102°\nReady about .*\d{1,2}:\d\d/);
+    // Not when that time has passed, or when it isn't heating.
+    assert.equal(say({}, { ...spa, readyAt: soon }, { now: soon + 1 }), 'Heating to 102°');
+    assert.equal(say({ heating: false }, { ...spa, readyAt: soon }, { now: Date.now() }), 'Set to 102°, not heating now');
     assert.equal(say({ heating: false }, { ...spa, tempF: 102 }), 'Ready');
     assert.equal(say({ heating: false }, { ...spa, tempF: 102, isSpa: false }), 'Warm enough, set to 102°');
     assert.equal(say({ heating: false }), 'Set to 102°, not heating now');

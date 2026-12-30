@@ -16,13 +16,14 @@ through Hayward's cloud, so it needs the internet.
 [Siri](https://github.com/kzaky/OmniLogic/blob/main/docs/siri.md) ·
 [Light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md) ·
 [Automations and alerts](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md) ·
+[Pool page](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md) ·
 [Troubleshooting](https://github.com/kzaky/OmniLogic/blob/main/docs/troubleshooting.md) ·
 [Which plugin suits you?](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md) ·
 [What's new](https://github.com/kzaky/OmniLogic/blob/main/CHANGELOG.md)
 
 <!-- beta:start -->
 > **Some of this is only in the test version.** Light colors and brightness,
-> pump sliders, air temperature, themes, control without the internet and the safety limits
+> pump sliders, air temperature, themes, the pool page, control without the internet and the safety limits
 > have been tested on a simulated controller, not yet on real equipment. To try them, choose the
 > newest beta in step 2, then
 > [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
@@ -72,6 +73,16 @@ set the pool light to blue" gives you Deep Blue Sea on a ColorLogic light. The w
 moving show such as Mardi Gras; pick those under **Light Colors and Shows** to
 get a switch for each.
 [More about light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md)
+
+## See your pool on one page
+
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="560" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
+
+Turn on **Pool Page** and open it on any phone or computer at home. It
+shows the water temperature, what is on, and about when the spa will be ready.
+It only shows for now: it can't change anything, and it has been tested on a
+simulated controller, not a real pool. The picture uses made-up values.
+[More about the pool page](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
 
 ## Know before you rely on it
 

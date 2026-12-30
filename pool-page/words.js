@@ -60,7 +60,12 @@ const Words = (() => {
     if (!heater) return '';
     const target = heater.targetF && degrees(heater.targetF, state.units);
     if (heater.heating && heater.on === false) return 'Switched off, but still heating';
-    if (heater.heating) return target ? `Heating to ${target}` : 'Heating';
+    if (heater.heating) {
+      if (!target) return 'Heating';
+      // On a line of its own, so the time never breaks in two.
+      const ready = water.readyAt > state.now ? `\nReady about ${time(water.readyAt)}` : '';
+      return `Heating to ${target}${ready}`;
+    }
     if (heater.on === undefined) return 'The heater’s state isn’t known';
     if (!heater.on) return 'Heat is off';
     if (!target) return 'Heat is on';

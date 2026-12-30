@@ -37,7 +37,7 @@ button { padding: 0; min-width: 48px; min-height: 48px; cursor: pointer; touch-a
 #number.long { font-size: clamp(112px, 37vw, 178px); line-height: 1.09; }
 #number i { font-style: normal; letter-spacing: 0; margin-left: 0.02em; }
 #number.then { opacity: 0.66; }
-#say { margin-top: 12px; min-height: 1.85rem; font-size: 1.3125rem; }
+#say { margin-top: 12px; min-height: 1.85rem; font-size: 1.3125rem; white-space: pre-line; }
 
 #list { flex: none; padding: 6px max(var(--edge), env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(var(--edge), env(safe-area-inset-left)); }
 #note:empty { display: none; }

@@ -537,7 +537,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
 
   private broadcast(snap: TelemetrySnapshot): void {
     this.latestTelemetry = snap;
-    this.pageView?.note(snap);
+    this.pageView?.note(snap, this.topology);
     this.checkServiceState(snap);
     for (const handler of this.handlers.values()) {
       try {

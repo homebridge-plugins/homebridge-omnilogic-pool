@@ -1,0 +1,60 @@
+# The pool page
+
+A page on your home network that shows your pool at a glance, on any phone,
+tablet or computer at home. It is only in the test version for now.
+
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="620" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
+
+The picture shows made-up values from a simulated controller, not a real pool.
+
+## What it shows
+
+- **The water temperature, large,** for the pool or the spa. Tap a name at the
+  top to change which one. It opens on the spa while the spa is being heated.
+- **One sentence about the heat,** such as "Heating to 102°", "Ready" or
+  "Heat is off".
+- **About when it will be ready,** while the heater burns. The plugin watches
+  how fast the water warms and says a time to the nearest five minutes. It
+  says nothing until the water has warmed by two degrees, and it starts again
+  when the heater stops. Wind, a cover and cold nights change the pace, so
+  treat it as a guide.
+- **Everything on that water:** heater, lights with their color, pumps with
+  their speed, waterfalls and other relays, and when the plugin will turn
+  something off.
+- **The air temperature,** if your controller has a sensor.
+
+The water behind the number moves, and picks up the color of your light.
+
+## It tells you when it isn't sure
+
+- When the controller didn't report something, the page says "Not known". It
+  never shows that as off.
+- When Hayward stops answering, the page says so, shows the time of the last
+  values and writes "Was on" instead of "On".
+- While the pump is off, it shows the last measured temperature with its time,
+  because the controller only measures water that flows.
+- When the controller is in service mode, it says someone may be working on it.
+
+## Turn it on
+
+1. In Homebridge, open the plugin's settings.
+2. Turn on **Pool Page** and choose a passcode of at least 8 characters.
+   Don't reuse your OmniLogic password.
+3. Restart Homebridge.
+4. On a phone or computer at home, open `http://` followed by your Homebridge
+   address and `:8588`, for example `http://homebridge.local:8588`.
+5. Enter the passcode. On an iPhone, use **Share**, then **Add to Home
+   Screen**, to keep it next to your other apps.
+
+## What it can't do
+
+- **It can't change anything.** It has no buttons for your equipment yet. Use
+  Apple Home for that.
+- **It only works at home.** Never forward its port on your router or put it
+  behind a tunnel. The plugin can't always tell, and the page is not built for
+  the internet.
+- **It has not been tried on a real pool.** It was tested on a simulated
+  controller, in Chrome only.
+
+The page asks the plugin, never Hayward, so opening it often adds no load to
+your Hayward account.
