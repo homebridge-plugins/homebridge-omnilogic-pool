@@ -41,6 +41,17 @@
           { "title": "Celsius", "enum": ["C"] }
         ]
       },
+      "waterTemperatureSensors": {
+        "title": "Water Temperature Sensors",
+        "type": "string",
+        "default": "all",
+        "oneOf": [
+          { "title": "Pool and spa", "enum": ["all"] },
+          { "title": "Pool only", "enum": ["pool"] },
+          { "title": "None", "enum": ["none"] }
+        ],
+        "description": "Apple Home combines every temperature in a room into one range, such as 68-102°. To see just the pool temperature, choose Pool only, then move the Pool Water Temperature tile to its own room in the Home app. Heaters also count as a temperature in the room they are in."
+      },
       "exposeChlorinator": {
         "title": "Expose Chlorinator as Switch",
         "type": "boolean",
@@ -59,7 +70,8 @@
       "exposeLights": {
         "title": "Expose Lights",
         "type": "boolean",
-        "default": true
+        "default": true,
+        "description": "On and off only. When a light turns on, the OmniLogic controller decides which color or show it resumes."
       },
       "exposeHeaters": {
         "title": "Expose Heaters as Thermostats",
@@ -70,13 +82,13 @@
         "title": "Hide Equipment IDs",
         "type": "array",
         "items": { "type": "integer" },
-        "description": "OmniLogic system IDs to suppress from HomeKit. Look at the Homebridge log on startup to see the discovered IDs."
+        "description": "Hide single items from HomeKit by their OmniLogic ID. The IDs are listed in the Homebridge log each time the plugin starts."
       },
       "debug": {
         "title": "Debug Logging",
         "type": "boolean",
         "default": false,
-        "description": "Logs full SOAP request/response XML. Passwords and tokens are redacted automatically."
+        "description": "Logs everything sent to and received from OmniLogic. Turn this on before reporting a problem. Passwords, tokens and your user ID are masked automatically."
       },
       "disableLogs": {
         "title": "Disable All Plugin Logs",

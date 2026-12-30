@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+**Recommended for everyone.** Before this version, changes at the pool didn't
+reach the Home app properly. After updating, some tiles, especially heaters,
+may look different: they now show what your OmniLogic controller reports.
+
+### New setting
+
+- **Water Temperature Sensors**: choose *Pool and spa*, *Pool only* or *None*
+  in the plugin settings. Apple Home combines every temperature in a room
+  into one range. To see just the pool, choose *Pool only* and move the *Pool
+  Water Temperature* tile to its own room in the Home app. (#20)
+
+### Fixed
+
+- **The Home app now follows your pool.** Heaters were stuck on "off" and
+  79°F (26°C), and other tiles could be out of date.
+- **Lights turn off when you ask.** "Off" could start the Voodoo Lounge show
+  instead. Turning a light on no longer forces a show; the controller decides
+  which one to resume. (#19)
+- **Lights that are off no longer show as on.** (#19)
+- **No more made-up 68°F (20°C) water temperature.** The controller can't
+  measure the water while it isn't flowing, so the last real reading stays. A
+  water sensor that has never had a reading shows "No Response". (#20)
+- Tiles no longer flip back right after you tap them. If the controller
+  refuses a command, the tile returns to its real state.
+- A bad response from the Hayward cloud no longer removes all your
+  accessories, with their rooms and automations.
+- The log now says when the Hayward cloud stops responding and when it is
+  back.
+
+### Security
+
+- Your Hayward user ID is now hidden in the logs. Passwords and session
+  tokens already were. If you posted logs publicly before, they may contain
+  the ID.
+- Updated dependencies.
+
+### For developers
+
+- Relays are switched with 1/0 instead of a pump speed percentage.
+- End-to-end tests run the plugin on real Homebridge classes against a
+  simulated controller.
+
 ## [1.0.4] - 2026-07-30
 
 ### Added

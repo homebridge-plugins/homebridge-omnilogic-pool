@@ -65,11 +65,13 @@ equipment automatically and exposes them as HomeKit accessories.
 | `password` | — | OmniLogic account password (required) |
 | `pollIntervalSeconds` | `30` | Telemetry poll cadence. Min `15`. Values below `30` may trigger Hayward rate limiting. |
 | `temperatureUnits` | `F` | `F` or `C` — affects what HomeKit displays for heater setpoints. |
+| `waterTemperatureSensors` | `all` | `all`, `pool` or `none`. |
 | `exposeHeaters` | `true` | Expose heaters as Thermostats. |
 | `exposeLights` | `true` | Expose ColorLogic lights as Lightbulbs. |
 | `exposePumps` | `true` | Expose filter and auxiliary pumps. |
 | `exposeChlorinator` | `true` | Expose the chlorinator as a Switch. |
-| `hideEquipmentIds` | `[]` | OmniLogic system IDs to hide from HomeKit. The IDs are logged at startup. |
+| `exposeRelays` | `true` | Expose relays (water features, etc.) as Switches. |
+| `hideEquipmentIds` | `[]` | OmniLogic system IDs to hide from HomeKit. The IDs are logged at startup. A body of water's `BoW id` hides its water temperature sensor. |
 | `debug` | `false` | Verbose SOAP request/response logging (auto-redacted). |
 | `disableLogs` | `false` | Suppress every log line emitted by this plugin. |
 
@@ -78,11 +80,25 @@ equipment automatically and exposes them as HomeKit accessories.
 | OmniLogic equipment | HomeKit service | Capabilities |
 | --- | --- | --- |
 | Heater | Thermostat | Off / Heat, target temperature |
-| Variable-speed filter | Fan | On/off + rotation speed (% of max) |
+| Filter pump | Switch | On/off |
 | Auxiliary pump | Switch | On/off |
+| Relay | Switch | On/off |
 | Chlorinator | Switch | On/off (status only on some firmwares) |
-| ColorLogic light | Lightbulb | On/off (remembers last show) |
+| ColorLogic light | Lightbulb | On/off (the controller resumes its last show) |
 | Body of water (water temp) | Temperature Sensor | Read-only |
+
+## One clear pool temperature in Apple Home
+
+Apple Home summarizes a room by combining every temperature in it, so a room
+holding the pool, the spa and their heaters shows a range such as 68–102°.
+A plugin can't change that summary, but you can control what goes into it:
+
+- Set **Water Temperature Sensors** to *Pool only* in the plugin settings.
+- Move *Pool Water Temperature* to its own room in the Home app. Heaters are
+  thermostats and count too, so leave them in another room.
+
+The controller can only measure water that is flowing past its sensor. While
+the pump is off, the last real reading is shown.
 
 ## Authentication
 
@@ -107,7 +123,8 @@ transparently when it expires or is rejected mid-session.
 - `"debug": true` is **safe to use**: `Password`, `Token`, `UserID`,
   and `UserId` fields are masked before any log line is emitted.
   Verify before sharing if you've configured custom log sinks.
-- All API traffic uses HTTPS to `haywardomnilogic.com`. Certificate
+- All API traffic uses HTTPS to `haywardomnilogic.com` and
+  `haywardcloud.net`. Certificate
   validation is enabled by default (axios default).
 
 ## Development
@@ -118,6 +135,7 @@ cd OmniLogic
 npm install
 npm run build      # one-shot compile
 npm run lint
+npm test
 npm run dev        # tsc --watch + node --watch homebridge -I -D
 ```
 
@@ -135,8 +153,8 @@ src/
     base-accessory.ts          # Per-accessory SET mutex + post-SET refresh hook
     heater-accessory.ts        # Thermostat
     light-accessory.ts         # Lightbulb (ColorLogic)
-    switch-accessory.ts        # Generic on/off (pumps, chlorinator)
-    filter-pump-accessory.ts   # Variable-speed Fan
+    switch-accessory.ts        # Generic on/off (pumps, chlorinator, relays)
+    optimistic-value.ts        # Holds a SET until the cloud catches up
     temperature-sensor-accessory.ts
 ```
 
@@ -145,12 +163,18 @@ src/
 The publish workflow (`.github/workflows/publish.yml`) triggers on
 `v*.*.*` tags:
 
-1. Bump `version` in `package.json` and add a `CHANGELOG.md` entry.
-2. Commit to `main` and push.
-3. `git tag v0.2.0 && git push origin v0.2.0`.
-4. The workflow runs lint + build, verifies the tag matches the
-   `package.json` version, then publishes to npm with provenance
-   (`NPM_CONFIG_PROVENANCE=true`).
+1. On a branch, bump the version (`npm version 1.2.3 --no-git-tag-version`
+   updates `package.json` and `package-lock.json` together) and add a
+   `## [1.2.3] - YYYY-MM-DD` section to `CHANGELOG.md`.
+2. Open a PR, wait for CI, merge to `main`.
+3. `git fetch origin && git tag v1.2.3 origin/main && git push origin v1.2.3`.
+4. The workflow runs lint, tests and build, verifies the tag matches the
+   `package.json` version, publishes to npm with provenance, and creates the
+   GitHub Release from the CHANGELOG section. Versions with a `-` (such as
+   `1.3.0-beta.1`) go to the `beta` dist-tag.
+
+Prefer the tag over running the workflow by hand: a manual run publishes to
+npm but creates no tag and no GitHub Release.
 
 Required setup:
 
@@ -162,20 +186,19 @@ Required setup:
 
 ## API reference (for contributors)
 
-The OmniLogic backend is a non-standard SOAP service at
-`https://www.haywardomnilogic.com/HAAPI/HomeAutomation/HomeAutomationService.asmx`.
-This plugin implements requests directly with `axios` +
-`fast-xml-parser`. Methods used:
+Login and token refresh are JSON calls to
+`https://services-gamma.haywardcloud.net/auth-service/v2`. Everything else is
+an XML `<Request>` posted to
+`https://www.haywardomnilogic.com/HAAPI/HomeAutomation/API.ashx`, with the
+token and site ID as HTTP headers. This plugin implements requests directly
+with `axios` + `fast-xml-parser`. Methods used:
 
-- `Login`
 - `GetSiteList`
 - `GetMspConfigFile`
 - `GetTelemetryData`
 - `SetHeaterEnable`
 - `SetUIHeaterCmd`
 - `SetUIEquipmentCmd`
-- `SetUIFilterSpeedCmd`
-- `SetStandAloneLightShow`
 
 The MSP and telemetry responses wrap the meaningful payload as a
 string-encoded XML fragment inside a `<Parameter dataType="XML">`
