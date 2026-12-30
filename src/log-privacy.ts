@@ -14,7 +14,7 @@ const NUMBER_FIELDS = new Set(
   operatingMode operatingState scMode chlrAlert chlrError status state enable
   avgSaltLevel instantSaltLevel Timed-Percent ph orp state whyFilterIsOn
   whyHeaterIsOn whyOn mode Max-Pump-Speed Min-Pump-Speed Max-Pump-RPM
-  Min-Pump-RPM Max-Water-Temp Min-Settable-Water-Temp Max-Settable-Water-Temp
+  Min-Pump-RPM Min-Speed-For-Operation Max-Water-Temp Min-Settable-Water-Temp Max-Settable-Water-Temp
   StartTimeHours StartTimeMinutes EndTimeHours EndTimeMinutes DaysActive`
     .toLowerCase()
     .split(/\s+/),

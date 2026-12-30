@@ -4,6 +4,23 @@ import { OptimisticValue } from './optimistic-value';
 import { TelemetrySnapshot } from '../omnilogic-api';
 import { clamp } from '../safety';
 
+export function isEquipmentOn(node: any): boolean {
+  // A relay that drives a valve is a relay in the config, but reports the last.
+  const levels = ['filterSpeed', 'speed', 'pumpState', 'relayState', 'valveActuatorState'];
+  if (levels.some((key) => Number(node[`@_${key}`]) > 0)) return true;
+  return /^(1|yes|true|on)$/i.test(String(node['@_enable'] ?? ''));
+}
+
+export function isPriming(node: any): boolean {
+  return [2, 10].includes(Number(node['@_filterState']));
+}
+
+/** What a pump runs at now, or ran at last. Priming speed isn't its own. */
+export function pumpSpeedToUse(node: any): number | undefined {
+  const now = isPriming(node) ? [] : [node['@_filterSpeed'], node['@_pumpSpeed']];
+  return [...now, node['@_lastSpeed']].map(Number).find((s) => s > 0 && s <= 100);
+}
+
 /**
  * Generic on/off equipment (pumps, chlorinator, relays).
  */
@@ -11,12 +28,10 @@ export class SwitchAccessory extends BaseAccessory {
   private service!: Service;
   private readonly on = new OptimisticValue(false);
   /** Speed to turn a pump on at: what it runs at now, or ran at last. */
-  private pumpSpeed = 100;
+  private pumpSpeed: number | null = null;
 
   protected setup(): void {
-    // If this accessory was previously a variable-speed Fan (beta-5 and
-    // earlier), strip the orphaned Fan service so HomeKit shows just the
-    // Switch.
+    // Left over if this pump had a speed slider before.
     const oldFan = this.accessory.getService(this.platform.Service.Fan);
     if (oldFan) this.accessory.removeService(oldFan);
 
@@ -27,40 +42,20 @@ export class SwitchAccessory extends BaseAccessory {
     );
     this.service
       .getCharacteristic(this.platform.Characteristic.On)
-      .onGet(() => this.on.value)
+      .onGet(() => this.readValue(this.on))
       .onSet(this.handleOnSet.bind(this));
   }
 
   onTelemetry(snap: TelemetrySnapshot): void {
     const node = this.telemetryNode(snap);
     if (!node) return;
-    const filterSpeed = Number(node['@_filterSpeed']);
-    const speed = Number(node['@_speed']);
-    const pumpState = Number(node['@_pumpState']);
-    const relayState = Number(node['@_relayState']);
-    // A relay that drives a valve is a relay in the config, but reports this.
-    const valveState = Number(node['@_valveActuatorState']);
-    const enableNum = Number(node['@_enable']);
-    const enableStr = String(node['@_enable'] ?? '').toLowerCase();
-    const on =
-      (Number.isFinite(filterSpeed) && filterSpeed > 0) ||
-      (Number.isFinite(speed) && speed > 0) ||
-      (Number.isFinite(pumpState) && pumpState > 0) ||
-      (Number.isFinite(relayState) && relayState > 0) ||
-      (Number.isFinite(valveState) && valveState > 0) ||
-      enableNum === 1 ||
-      enableStr === 'yes' ||
-      enableStr === 'true' ||
-      enableStr === 'on';
-    this.pumpSpeed =
-      [filterSpeed, Number(node['@_pumpSpeed']), Number(node['@_lastSpeed'])].find(
-        (s) => s > 0 && s <= 100,
-      ) ?? this.pumpSpeed;
-    this.on.report(on);
+    this.pumpSpeed = pumpSpeedToUse(node) ?? this.pumpSpeed ?? 100;
+    this.report(this.on, isEquipmentOn(node));
     this.publish();
   }
 
   protected publish(): void {
+    if (!this.on.known && !this.on.isHeld) return;
     this.service.updateCharacteristic(
       this.platform.Characteristic.On,
       this.on.value,
@@ -77,14 +72,17 @@ export class SwitchAccessory extends BaseAccessory {
       const { HapStatusError, HAPStatus } = this.platform.hbApi.hap;
       throw new HapStatusError(HAPStatus.NOT_ALLOWED_IN_CURRENT_STATE);
     }
-    const onValue = this.onValue();
-    await this.runApiSet(this.ctx.name, this.on, on, () =>
+    if (on) this.requireReady();
+    const command = on ? this.onValue() : 0;
+    await this.runApiSet(this.ctx.name, this.on, on, (deadline) =>
       this.platform.api.setEquipmentState(
         this.ctx.mspSystemId,
         this.ctx.bowId,
         this.ctx.equipmentId,
-        on ? onValue : 0,
+        command,
+        deadline,
       ),
+      !on,
     );
   }
 
@@ -95,7 +93,12 @@ export class SwitchAccessory extends BaseAccessory {
         return 1;
       case 'filter':
       case 'pump':
-        return clamp(this.pumpSpeed, {
+        // Before the first status, full speed would be a guess. A pump that
+        // never reports a speed only knows on and off.
+        if (this.pumpSpeed === null && !this.platform.latestTelemetry) {
+          this.refuse('The controller has not reported its speed yet.');
+        }
+        return clamp(this.pumpSpeed ?? 100, {
           min: this.ctx.min ?? 1,
           max: this.ctx.max ?? 100,
         });

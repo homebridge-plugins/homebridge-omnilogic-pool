@@ -1,11 +1,11 @@
 import axios, { AxiosInstance } from 'axios';
 import { Logger } from 'homebridge';
 import {
-  OMNILOGIC_APP_ID,
-  OMNILOGIC_AUTH_URL,
+  COMMAND_TIMEOUT_MS,
   OMNILOGIC_DATA_URL,
-  OMNILOGIC_REFRESH_URL,
-  REQUEST_TIMEOUT_MS,
+  READ_TIMEOUT_MS,
+  Deadline,
+  deadlineIn,
 } from './settings';
 import { TokenStore } from './token-store';
 import {
@@ -18,11 +18,17 @@ import {
   extractEmbeddedPayload,
   extractParameters,
   firstNumber,
-  firstString,
   namedChildren,
   parseXml,
 } from './xml-utils';
-import { SignInError, explainConnectionError, explainHttpStatus } from './errors';
+import {
+  HaywardError,
+  SignInError,
+  explainConnectionError,
+  explainHttpStatus,
+  retryAfterMs,
+} from './errors';
+import { Session } from './session';
 import { describeXml, haywardMessage, maskSecrets } from './log-privacy';
 
 export {
@@ -37,7 +43,9 @@ export interface TelemetrySnapshot {
   raw: any;
 }
 
-const TOKEN_TTL_MS = 23 * 60 * 60 * 1000;
+/** Hayward can refuse a session inside a normal reply; act on that rarely. */
+const REFUSED_IN_REPLY = /don't have permission|message format is wrong/i;
+const REFUSED_IN_REPLY_GAP_MS = 10 * 60_000;
 
 const NO_SCHEDULE: RequestParameter[] = [
   { name: 'IsCountDownTimer', dataType: 'bool', value: false },
@@ -60,141 +68,35 @@ const NO_SCHEDULE: RequestParameter[] = [
  */
 export class OmniLogicApi {
   private readonly data: AxiosInstance;
-  private readonly auth: AxiosInstance;
-
-  private token: string | null = null;
-  private refreshTokenValue: string | null = null;
-  private userId: string | null = null;
-  private tokenExpiresAt = 0;
-  private loginInFlight: Promise<void> | null = null;
-  private cacheLoaded = false;
+  private readonly session: Session;
+  private lastRefusedInReply = -Infinity;
   private siteId: number | null = null;
 
   constructor(
-    private readonly username: string,
-    private readonly password: string,
+    username: string,
+    password: string,
     private readonly log: Logger,
     private readonly debug = false,
-    private readonly tokenStore: TokenStore | null = null,
+    tokenStore: TokenStore | null = null,
   ) {
     this.data = axios.create({
       baseURL: OMNILOGIC_DATA_URL,
-      timeout: REQUEST_TIMEOUT_MS,
       responseType: 'text',
       transformResponse: [(d) => d],
       validateStatus: () => true,
     });
-    this.auth = axios.create({
-      timeout: REQUEST_TIMEOUT_MS,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-HAYWARD-APP-ID': OMNILOGIC_APP_ID,
-      },
-    });
+    this.session = new Session(username, password, log, tokenStore);
   }
 
-  async ensureLogin(): Promise<void> {
-    if (this.token && Date.now() < this.tokenExpiresAt) return;
-    if (!this.cacheLoaded && this.tokenStore) {
-      this.cacheLoaded = true;
-      const cached = await this.tokenStore.load(this.username);
-      if (cached) {
-        this.token = cached.token;
-        this.refreshTokenValue = cached.refreshToken;
-        this.userId = cached.userId;
-        this.tokenExpiresAt = cached.expiresAt;
-        this.log.info('OmniLogic: still signed in from last time.');
-        if (Date.now() < this.tokenExpiresAt) return;
-      }
-    }
-    if (this.refreshTokenValue) {
-      try {
-        await this.doRefresh();
-        return;
-      } catch (err: any) {
-        this.log.debug(
-          `OmniLogic: token refresh failed (${err.message}); falling back to full login.`,
-        );
-      }
-    }
-    await this.login();
-  }
-
-  private async login(): Promise<void> {
-    if (this.loginInFlight) return this.loginInFlight;
-    this.loginInFlight = this.doLogin().finally(() => {
-      this.loginInFlight = null;
-    });
-    return this.loginInFlight;
-  }
-
-  private async doLogin(): Promise<void> {
-    let data: any;
-    try {
-      const resp = await this.auth.post(OMNILOGIC_AUTH_URL, {
-        email: this.username,
-        password: this.password,
-      });
-      data = resp.data;
-    } catch (err: any) {
-      // No `cause`: the axios error carries the password.
-      if (err?.response?.status === 401) {
-         
-        throw new SignInError(
-          'Hayward rejected the login. Sign in to the OmniLogic app to check your email and password, then update them in the plugin settings.',
-        );
-      }
-       
-      throw new SignInError(`Could not sign in. ${explainConnectionError(err)}`);
-    }
-    this.applyAuthResponse(data, 'login');
-  }
-
-  private async doRefresh(): Promise<void> {
-    const resp = await this.auth.post(OMNILOGIC_REFRESH_URL, {
-      refresh_token: this.refreshTokenValue,
-    });
-    this.applyAuthResponse(resp.data, 'refresh');
-  }
-
-  private applyAuthResponse(data: any, source: 'login' | 'refresh'): void {
-    if (this.debug) {
-      const keys = data && typeof data === 'object' ? Object.keys(data) : [];
-      this.log.info(`OmniLogic ${source} response fields: ${keys.length}`);
-    }
-    const token = coerceString(data?.token);
-    const refreshToken = coerceString(data?.refreshToken);
-    const userId = coerceString(data?.userID ?? data?.userId);
-    if (!token) {
-      throw new SignInError('Hayward answered the sign-in without a session.');
-    }
-    this.token = token;
-    this.refreshTokenValue = refreshToken ?? this.refreshTokenValue;
-    this.userId = userId ?? this.userId;
-    this.tokenExpiresAt = Date.now() + TOKEN_TTL_MS;
-    this.log[source === 'login' ? 'info' : 'debug']('OmniLogic: signed in to Hayward.');
-
-    if (this.tokenStore) {
-      void this.tokenStore.save({
-        v: 3,
-        token,
-        refreshToken: this.refreshTokenValue,
-        userId: this.userId,
-        expiresAt: this.tokenExpiresAt,
-        username: this.username,
-      });
-    }
-  }
-
-  async getSiteList(): Promise<{ mspSystemId: number; backyardName: string }> {
-    await this.ensureLogin();
-    const xml = await this.callWithAuthRetry('GetSiteList', [
-      { name: 'UserID', dataType: 'String', value: this.userId ?? '' },
+  /** Every site on the account, in Hayward's order. */
+  async getSites(): Promise<number[]> {
+    // Sign in first: the request needs the user ID that comes with it.
+    await this.session.getToken();
+    const xml = await this.call('GetSiteList', () => [
+      { name: 'UserID', dataType: 'String', value: this.session.userId },
     ]);
-    const parsed = parseXml(xml);
-    const items = deepFind(parsed, 'Item');
-    const item = Array.isArray(items) ? items[0] : items;
-    if (!item) {
+    const items = [deepFind(parseXml(xml), 'Item') ?? []].flat();
+    if (!items.length) {
       this.log.warn(
         'OmniLogic: Hayward sent no site. Its answer was:\n' +
           this.describe(xml).slice(0, 1000),
@@ -203,24 +105,22 @@ export class OmniLogicApi {
         'This Hayward account has no pool controller. Check that the same login shows your pool in the OmniLogic app.',
       );
     }
-    const fields = namedChildren(item);
-    const mspSystemId =
-      firstNumber(fields, 'MspSystemID') ?? firstNumber(fields, 'MspSystemId');
-    if (mspSystemId == null) {
+    const ids = items
+      .map(namedChildren)
+      .map((f) => firstNumber(f, 'MspSystemID') ?? firstNumber(f, 'MspSystemId'))
+      .filter((id): id is number => id !== null);
+    if (!ids.length) {
       this.log.warn(
         'OmniLogic: the site has no controller ID. Hayward answered:\n' +
           this.describe(xml).slice(0, 1000),
       );
       throw new Error('Hayward sent no controller ID.');
     }
-    const backyardName = firstString(fields, 'BackyardName') ?? 'OmniLogic';
-    this.siteId = mspSystemId;
-    return { mspSystemId, backyardName };
+    return ids;
   }
 
   async getMspConfig(mspSystemId: number): Promise<BackyardTopology> {
-    await this.ensureLogin();
-    const xml = await this.callWithAuthRetry('GetMspConfigFile', [
+    const xml = await this.call('GetMspConfigFile', () => [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
       { name: 'Version', dataType: 'String', value: '0' },
     ]);
@@ -238,8 +138,7 @@ export class OmniLogicApi {
   }
 
   async getTelemetry(mspSystemId: number): Promise<TelemetrySnapshot> {
-    await this.ensureLogin();
-    const xml = await this.callWithAuthRetry('GetTelemetryData', [
+    const xml = await this.call('GetTelemetryData', () => [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
     ]);
     const inner =
@@ -257,6 +156,7 @@ export class OmniLogicApi {
     bowId: number,
     heaterId: number,
     enabled: boolean,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetHeaterEnable', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -264,7 +164,7 @@ export class OmniLogicApi {
       { name: 'HeaterID', dataType: 'int', value: heaterId },
       { name: 'Version', dataType: 'String', value: '0' },
       { name: 'Enabled', dataType: 'bool', value: enabled },
-    ]);
+    ], deadline);
   }
 
   async setHeaterSetpoint(
@@ -272,6 +172,7 @@ export class OmniLogicApi {
     bowId: number,
     heaterId: number,
     temperature: number,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetUIHeaterCmd', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -279,7 +180,7 @@ export class OmniLogicApi {
       { name: 'HeaterID', dataType: 'int', value: heaterId },
       { name: 'Version', dataType: 'String', value: '0' },
       { name: 'Temp', dataType: 'int', value: Math.round(temperature) },
-    ]);
+    ], deadline);
   }
 
   async setEquipmentState(
@@ -287,6 +188,7 @@ export class OmniLogicApi {
     bowId: number,
     equipmentId: number,
     value: number,
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     await this.callMutation('SetUIEquipmentCmd', [
       { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
@@ -294,7 +196,7 @@ export class OmniLogicApi {
       { name: 'EquipmentID', dataType: 'int', value: equipmentId },
       { name: 'IsOn', dataType: 'int', value },
       ...NO_SCHEDULE,
-    ]);
+    ], deadline);
   }
 
   /**
@@ -306,6 +208,7 @@ export class OmniLogicApi {
     bowId: number,
     lightId: number,
     look: { show: number; speed: number; brightness: number; v2: boolean },
+    deadline = deadlineIn(COMMAND_TIMEOUT_MS),
   ): Promise<void> {
     const version: RequestParameter[] = [
       { name: 'Version', dataType: 'String', value: '0' },
@@ -326,6 +229,7 @@ export class OmniLogicApi {
         ...(look.v2 ? [] : reserved),
         ...NO_SCHEDULE,
       ],
+      deadline,
     );
   }
 
@@ -334,8 +238,9 @@ export class OmniLogicApi {
   private async callMutation(
     name: string,
     params: RequestParameter[],
+    deadline: Deadline,
   ): Promise<void> {
-    const xml = await this.callWithAuthRetry(name, params);
+    const xml = await this.call(name, () => params, deadline, true);
     const parameters = extractParameters(xml);
     const status = firstNumber(parameters, 'Status');
     if (status === null) {
@@ -353,83 +258,87 @@ export class OmniLogicApi {
     }
   }
 
-  private async callWithAuthRetry(
+  /**
+   * Send a request, signing in again if the session was refused. Nothing is
+   * sent twice for any other reason: a command that timed out may have worked.
+   */
+  private async call(
     name: string,
-    params: RequestParameter[],
+    params: () => RequestParameter[],
+    deadline = deadlineIn(READ_TIMEOUT_MS),
+    isCommand = false,
   ): Promise<string> {
-    const tryOnce = () => this.post(name, params);
-
-    let { status, body } = await tryOnce();
-    if (status === 401 || status === 403) {
-      this.log.debug(`OmniLogic: ${name} got HTTP ${status}, refreshing token.`);
-      await this.invalidateTokenAndReauth();
-      ({ status, body } = await tryOnce());
+    const token = await before(deadline, () => this.session.getToken(isCommand));
+    let { status, body, headers } = await this.post(name, params(), token, deadline);
+    if (status === 401 || status === 403 || this.refusedInReply(status, body)) {
+      this.log.debug(`OmniLogic: ${name} was refused, renewing the session.`);
+      const fresh = await before(deadline, () => this.session.replaceToken(token, isCommand));
+      ({ status, body, headers } = await this.post(name, params(), fresh, deadline));
     }
     if (status < 200 || status >= 300) {
-      this.log.debug(`OmniLogic: ${name} got HTTP ${status}: ${this.describe(body).slice(0, 300)}`);
-      throw new Error(explainHttpStatus(status));
+      this.log.debug(
+        `OmniLogic: ${name} got HTTP ${status}: ${this.describe(body).slice(0, 300)}`,
+      );
+      throw new HaywardError(explainHttpStatus(status), retryAfterMs(headers));
     }
+    if (!REFUSED_IN_REPLY.test(body)) this.session.confirm();
     return body;
   }
 
-  private async invalidateTokenAndReauth(): Promise<void> {
-    this.tokenExpiresAt = 0;
-    this.token = null;
-    if (this.tokenStore) await this.tokenStore.clear();
-    if (this.refreshTokenValue) {
-      try {
-        await this.doRefresh();
-        return;
-      } catch {
-        this.refreshTokenValue = null;
-      }
+  private refusedInReply(status: number, body: string): boolean {
+    if (status !== 200 || !REFUSED_IN_REPLY.test(body.replace(/&(apos|#39);/g, "'"))) {
+      return false;
     }
-    await this.login();
+    if (Date.now() - this.lastRefusedInReply < REFUSED_IN_REPLY_GAP_MS) return false;
+    this.lastRefusedInReply = Date.now();
+    return true;
   }
 
   private async post(
     name: string,
     params: RequestParameter[],
-  ): Promise<{ status: number; body: string }> {
+    token: string,
+    deadline: Deadline,
+  ): Promise<{ status: number; body: string; headers: any }> {
     const body = buildRequestXml(name, params);
     const headers: Record<string, string> = {
       'Content-Type': 'text/xml',
       'cache-control': 'no-cache',
+      Token: token,
     };
-    if (this.token) headers['Token'] = this.token;
-    const siteParam = params.find((p) => p.name === 'MspSystemID');
-    if (siteParam !== undefined) headers['SiteID'] = String(siteParam.value);
-
-    if (this.debug) {
-      this.log.info(`OmniLogic ${name} request:\n` + this.describe(body));
+    const site = params.find((p) => p.name === 'MspSystemID')?.value;
+    if (site !== undefined) {
+      headers['SiteID'] = String(site);
+      this.siteId = Number(site);
     }
+    if (this.debug) {
+      this.log.info(`OmniLogic ${name} request:\n${this.describe(body)}`);
+    }
+    // axios's own timeout restarts with every byte, so a trickling reply
+    // could outlast it. This one is the total.
+    const abort = new AbortController();
     try {
-      const resp = await this.data.post('', body, { headers });
-      const text =
-        typeof resp.data === 'string' ? resp.data : String(resp.data);
+      const resp = await before(deadline, () =>
+        this.data.post('', body, { headers, signal: abort.signal }),
+      );
+      const text = typeof resp.data === 'string' ? resp.data : String(resp.data);
       if (this.debug) {
         this.log.info(
-          `OmniLogic ${name} response (HTTP ${resp.status}):\n` +
-            this.describe(text),
+          `OmniLogic ${name} response (HTTP ${resp.status}):\n${this.describe(text)}`,
         );
       }
-      return { status: resp.status, body: text };
+      return { status: resp.status, body: text, headers: resp.headers };
     } catch (err: any) {
+      abort.abort();
+      if (err instanceof HaywardError) throw err;
       // No `cause`: the axios error carries the session token in its headers.
-      // eslint-disable-next-line preserve-caught-error
-      throw new Error(explainConnectionError(err));
+       
+      throw new HaywardError(explainConnectionError(err));
     }
   }
 
   private secrets(): unknown[] {
-    return [
-      this.password,
-      this.username,
-      this.token,
-      this.refreshTokenValue,
-      this.userId,
-      this.siteId,
-    ];
+    return [...this.session.secrets(), this.siteId];
   }
 
   private describe(xml: string): string {
@@ -437,9 +346,20 @@ export class OmniLogicApi {
   }
 }
 
-function coerceString(v: unknown): string | null {
-  if (v == null) return null;
-  if (typeof v === 'string') return v === '' ? null : v;
-  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
-  return null;
+/** Start `run` if there is time left, and stop waiting for it when there isn't. */
+async function before<T>(deadline: Deadline, run: () => Promise<T>): Promise<T> {
+  const late = () => new HaywardError('Hayward did not answer in time.');
+  const left = deadline.at - Date.now();
+  if (left <= 0) throw late();
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      run(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(late()), left);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

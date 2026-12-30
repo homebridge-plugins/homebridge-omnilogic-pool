@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0-beta.2] - 2026-12-30
+
+**A test version.** Tested on a simulated controller, not on real pool
+equipment.
+
+### Added
+
+- **Set a pump's speed with a slider.** Choose variable-speed pumps under
+  *Pumps With a Speed Slider*. Speeds stay within your controller's limits, and
+  above what your heater needs while the heater is on. Apple Home shows these pumps as
+  fans, so "turn off the fans" also stops them. (#54)
+- **See the air temperature,** if your controller has a sensor. It's off until
+  you turn it on in the settings. (#56)
+- New guides for automations, troubleshooting, testing, and choosing between
+  the OmniLogic plugins. (#35)
+
+### Changed
+
+- **Settings start with just your email and password.** The rest is folded away
+  under *What to Show*, *Lights* and *Advanced*. Your current settings are
+  kept. (#46)
+- **Tiles show No Response when the data is old,** instead of an old or made-up
+  value. This starts after two minutes, or three checks if that is longer. (#40)
+- **While your controller is in service mode, nothing is turned on.** "Off" is
+  still sent. (#43)
+- New tiles get distinct names, such as "Spa Light" and "Pool Light". Tiles you
+  already have keep their names. (#49)
+- Checks closer together than 15 seconds are no longer possible.
+
+### Fixed
+
+- **A tile is never removed because Hayward left it out of a reply,** so rooms,
+  scenes and automations survive a bad day at Hayward. To remove one, hide its
+  Equipment ID. (#38)
+- **A tap while Hayward is down now fails visibly.** It used to look as if it
+  had worked. "Off" works as soon as the plugin can sign in. (#39)
+- **A rejected password is tried rarely,** even across restarts, so Hayward is
+  less likely to lock your account. The plugin also recovers by itself. (#41)
+- Commands give up before Apple Home does and are never sent late or twice. If
+  a change doesn't last, the log says so. (#42)
+- A pump turned on after priming no longer keeps its priming speed.
+- **"Off" goes first.** It no longer waits behind a slow command.
+- Works on Node.js 26. Tested on Homebridge 1.8, 1.11 and 2.6. (#37)
+
 ## [1.2.0-beta.1] - 2026-12-30
 
 **A test version.** Everything here was tested on a simulated controller, not

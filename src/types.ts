@@ -21,12 +21,23 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   /** Equipment treated as a flame because of its name, but which isn't. */
   notFireEquipmentIds?: number[];
   hideEquipmentIds?: number[];
+  /** Variable-speed pumps to show with a speed slider. */
+  pumpSliderEquipmentIds?: number[];
+  showAirTemperature?: boolean;
   debug?: boolean;
   disableLogs?: boolean;
 }
 
+export interface ReportedFacts {
+  min?: number;
+  max?: number;
+  variableSpeed?: boolean;
+  minPumpSpeed?: number;
+  bowType?: string;
+}
+
 export interface AccessoryContext {
-  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature';
+  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature';
   mspSystemId: number;
   bowId: number;
   equipmentId: number;
@@ -40,6 +51,19 @@ export interface AccessoryContext {
   /** Limits for what is sent: °F for heaters, percent for pumps. */
   min?: number;
   max?: number;
+  /** Show a pump with a speed slider. */
+  slider?: boolean;
+  /** Heaters on the same water, and the slowest speed they can run at. */
+  heaterIds?: number[];
+  heaterMinSpeed?: number;
+  /** The controller's name for it, to notice when it is renamed there. */
+  equipmentName?: string;
+  /** Set once limits and fire checks were made, so turning on is safe. */
+  checked?: boolean;
+  /** What the controller last said, for replies that leave it out. */
+  reported?: ReportedFacts;
+  /** Which account it came from, as a hash. */
+  account?: string;
   /** Last real temperature reading, kept across restarts. */
   lastTempC?: number;
 }

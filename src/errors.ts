@@ -1,5 +1,27 @@
-/** The account can't be used until someone acts. Logged even with logs off. */
-export class SignInError extends Error {}
+/** A failure that may say how long to wait before asking Hayward again. */
+export class HaywardError extends Error {
+  constructor(
+    message: string,
+    readonly retryInMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+/** The account can't be used right now. Logged even with logs off. */
+export class SignInError extends HaywardError {}
+
+const MAX_RETRY_AFTER_MS = 60 * 60_000;
+
+/** How long a reply asks us to wait, or undefined. */
+export function retryAfterMs(headers: any): number | undefined {
+  const raw = headers?.['retry-after'];
+  if (raw == null || raw === '') return undefined;
+  const ms = Number.isFinite(Number(raw))
+    ? Number(raw) * 1000
+    : Date.parse(String(raw)) - Date.now();
+  return ms > 0 ? Math.min(ms, MAX_RETRY_AFTER_MS) : undefined;
+}
 
 /**
  * Say in plain words why Hayward couldn't be reached. Never include the

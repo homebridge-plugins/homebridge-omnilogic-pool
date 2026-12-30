@@ -1,0 +1,16 @@
+name: Suggest an improvement
+description: Something you'd like your pool to do in Apple Home.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: What are you trying to do?
+      placeholder: I want the spa warm when I get home on Fridays.
+    validations: { required: true }
+  - type: textarea
+    id: today
+    attributes: { label: "How do you do it today?" }
+  - type: input
+    id: equipment
+    attributes: { label: Equipment involved }

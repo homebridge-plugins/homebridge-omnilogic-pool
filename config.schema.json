@@ -6,7 +6,11 @@
   "footerDisplay": "For help, file an issue at https://github.com/kzaky/OmniLogic/issues.",
   "schema": {
     "type": "object",
-    "required": ["name", "username", "password"],
+    "required": [
+      "name",
+      "username",
+      "password"
+    ],
     "properties": {
       "name": {
         "title": "Platform Name",
@@ -14,7 +18,7 @@
         "default": "OmniLogic Pool"
       },
       "username": {
-        "title": "OmniLogic Username (email)",
+        "title": "OmniLogic Email",
         "type": "string",
         "format": "email"
       },
@@ -22,59 +26,85 @@
         "title": "OmniLogic Password",
         "type": "string",
         "format": "password",
-        "description": "Stored in plain text in Homebridge config.json. Treat your Homebridge config file accordingly."
+        "description": "Homebridge stores this in plain text in its config.json file, so keep that file private."
       },
       "pollIntervalSeconds": {
-        "title": "Telemetry Poll Interval (seconds)",
+        "title": "Seconds Between Checks",
         "type": "integer",
         "default": 30,
         "minimum": 15,
         "maximum": 600,
-        "description": "How often to poll OmniLogic for live state. Values below 30s may trigger rate limiting from the Hayward cloud."
+        "description": "How often the plugin asks Hayward for your pool's current state. Checking more often than every 30 seconds may make Hayward refuse requests."
       },
       "temperatureUnits": {
         "title": "Temperature Units",
         "type": "string",
         "default": "F",
         "oneOf": [
-          { "title": "Fahrenheit", "enum": ["F"] },
-          { "title": "Celsius", "enum": ["C"] }
-        ]
+          {
+            "title": "Fahrenheit",
+            "enum": [
+              "F"
+            ]
+          },
+          {
+            "title": "Celsius",
+            "enum": [
+              "C"
+            ]
+          }
+        ],
+        "description": "The unit for the highest temperatures you set here. Apple Home uses the unit chosen on your iPhone."
       },
       "maxPoolTemperature": {
         "title": "Highest Pool Temperature",
         "type": "number",
-        "description": "Apple Home and Siri can't set the pool heater above this. Use the unit chosen above. Leave empty to use your controller's own limit."
+        "description": "Apple Home and Siri can't set the pool heater above this. Use the unit chosen below. Leave empty to use your controller's own limit."
       },
       "maxSpaTemperature": {
         "title": "Highest Spa Temperature",
         "type": "number",
-        "description": "Apple Home and Siri can't set the spa heater above this. Use the unit chosen above. Leave empty to use your controller's own limit."
+        "description": "Apple Home and Siri can't set the spa heater above this. Use the unit chosen below. Leave empty to use your controller's own limit."
       },
       "waterTemperatureSensors": {
         "title": "Water Temperature Sensors",
         "type": "string",
         "default": "all",
         "oneOf": [
-          { "title": "Pool and spa", "enum": ["all"] },
-          { "title": "Pool only", "enum": ["pool"] },
-          { "title": "None", "enum": ["none"] }
+          {
+            "title": "Pool and spa",
+            "enum": [
+              "all"
+            ]
+          },
+          {
+            "title": "Pool only",
+            "enum": [
+              "pool"
+            ]
+          },
+          {
+            "title": "None",
+            "enum": [
+              "none"
+            ]
+          }
         ],
         "description": "Apple Home combines every temperature in a room into one range, such as 68-102°. To see just the pool temperature, choose Pool only, then move the Pool Water Temperature tile to its own room in the Home app. Heaters also count as a temperature in the room they are in."
       },
       "exposeChlorinator": {
-        "title": "Expose Chlorinator as Switch",
+        "title": "Chlorinator",
         "type": "boolean",
         "default": true,
         "description": "On and off only. The off and on commands haven't been confirmed on a real chlorinator yet, so check the OmniLogic app after using it."
       },
       "exposeRelays": {
-        "title": "Expose Relays as Switches",
+        "title": "Waterfalls and Other Relays",
         "type": "boolean",
         "default": true
       },
       "showFireFeatures": {
-        "title": "Show Fire Features",
+        "title": "Fire Features, Off Only",
         "type": "boolean",
         "default": false,
         "description": "Adds fire pits and similar equipment as tiles that can be turned off but never on. Your OmniLogic schedules and themes can still light them."
@@ -82,16 +112,19 @@
       "notFireEquipmentIds": {
         "title": "Not a Fire Feature",
         "type": "array",
-        "items": { "type": "integer" },
+        "items": {
+          "type": "integer",
+          "title": "Equipment ID"
+        },
         "description": "Equipment IDs of items that only sound like a fire feature, such as \"Fire Truck Slide\". Equipment your controller lists as a fire pit always stays off-only."
       },
       "exposePumps": {
-        "title": "Expose Pumps",
+        "title": "Pumps",
         "type": "boolean",
         "default": true
       },
       "exposeLights": {
-        "title": "Expose Lights",
+        "title": "Lights",
         "type": "boolean",
         "default": true,
         "description": "On and off, plus brightness on lights that support it. When a light turns on, the OmniLogic controller decides which color or show it resumes. To pick one yourself, use Light Colors and Shows."
@@ -160,14 +193,17 @@
         "description": "Pick your favorites. Each one becomes a switch on your light, for the Home app, Siri, scenes and automations. Shows your light doesn't have are skipped; the Homebridge log lists the ones it has each time the plugin starts."
       },
       "exposeHeaters": {
-        "title": "Expose Heaters as Thermostats",
+        "title": "Heaters",
         "type": "boolean",
         "default": true
       },
       "hideEquipmentIds": {
         "title": "Hide Equipment IDs",
         "type": "array",
-        "items": { "type": "integer" },
+        "items": {
+          "type": "integer",
+          "title": "Equipment ID"
+        },
         "description": "Hide single items from Apple Home by their Equipment ID. The IDs are listed in the Homebridge log each time the plugin starts."
       },
       "debug": {
@@ -177,11 +213,104 @@
         "description": "Logs an outline of what is sent to and received from OmniLogic. Names, addresses, IDs and any value the plugin doesn't recognize are hidden. Still read a log before you post it."
       },
       "disableLogs": {
-        "title": "Disable All Plugin Logs",
+        "title": "Hide Plugin Logs",
         "type": "boolean",
         "default": false,
         "description": "Hides this plugin's log lines, except problems with your sign-in or settings."
+      },
+      "pumpSliderEquipmentIds": {
+        "title": "Pumps With a Speed Slider",
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "title": "Equipment ID"
+        },
+        "description": "Equipment IDs of variable-speed pumps to show with a speed slider instead of a switch. The IDs are in the Homebridge log each time the plugin starts. Apple Home shows these pumps as fans, so \"turn off the fans\" also stops the pump. Not yet tried on a real pump."
+      },
+      "showAirTemperature": {
+        "title": "Air Temperature",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds the temperature from your controller's air sensor, if it has one. Put it in its own room, because Apple Home combines every temperature in a room."
       }
     }
-  }
+  },
+  "layout": [
+    "username",
+    "password",
+    {
+      "type": "fieldset",
+      "title": "What to Show",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "exposeHeaters",
+        "maxPoolTemperature",
+        "maxSpaTemperature",
+        "temperatureUnits",
+        "exposePumps",
+        {
+          "key": "pumpSliderEquipmentIds",
+          "type": "array",
+          "buttonText": "Add an Equipment ID",
+          "items": [
+            {
+              "key": "pumpSliderEquipmentIds[]",
+              "title": "Equipment ID"
+            }
+          ]
+        },
+        "exposeRelays",
+        "exposeChlorinator",
+        "waterTemperatureSensors",
+        "showAirTemperature",
+        "showFireFeatures",
+        {
+          "key": "notFireEquipmentIds",
+          "type": "array",
+          "buttonText": "Add an Equipment ID",
+          "items": [
+            {
+              "key": "notFireEquipmentIds[]",
+              "title": "Equipment ID"
+            }
+          ]
+        },
+        {
+          "key": "hideEquipmentIds",
+          "type": "array",
+          "buttonText": "Add an Equipment ID",
+          "items": [
+            {
+              "key": "hideEquipmentIds[]",
+              "title": "Equipment ID"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Lights",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "exposeLights",
+        {
+          "key": "lightShows",
+          "type": "checkboxes"
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "pollIntervalSeconds",
+        "debug"
+      ]
+    }
+  ]
 }

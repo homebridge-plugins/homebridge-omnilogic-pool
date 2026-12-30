@@ -150,7 +150,8 @@ export function extractEmbeddedPayload(
 export interface BodyOfWater {
   systemId: number;
   name: string;
-  type: string;
+  /** Undefined when the reply didn't say. */
+  type?: string;
   heaters: EquipmentRef[];
   filters: EquipmentRef[];
   pumps: EquipmentRef[];
@@ -167,18 +168,24 @@ export interface EquipmentRef {
   /** The controller's own limits: °F for heaters, percent for pumps. */
   min?: number;
   max?: number;
+  /** A pump whose speed can be set. */
+  variableSpeed?: boolean;
+  /** The slowest pump speed a heater can run at. */
+  minPumpSpeed?: number;
 }
 
 export interface LightRef extends EquipmentRef {
   /** Model, such as COLOR_LOGIC_UCL. */
   type?: string;
-  v2: boolean;
+  /** Undefined when the reply didn't say. */
+  v2?: boolean;
 }
 
 export interface BackyardTopology {
   mspSystemId: number;
   backyardName: string;
   bows: BodyOfWater[];
+  airSensor?: EquipmentRef;
   /** Equipment found that this plugin can't control yet. */
   unsupported: string[];
 }
@@ -196,12 +203,13 @@ export function buildTopology(
   ];
 
   const bows: BodyOfWater[] = bowNodes.map((bow) => ({
-    systemId: readSystemId(bow),
+    systemId: readBowId(bow),
     name: String(deepFind(bow, 'Name') ?? 'Body of Water'),
-    type: String(deepFind(bow, 'Type') ?? 'BOW_POOL'),
+    type: typeof bow?.Type === 'string' ? bow.Type : undefined,
     heaters: collectEquipment(bow, ['Heater'], (n) => ({
       min: readNumber(n, 'Min-Settable-Water-Temp'),
       max: readNumber(n, 'Max-Settable-Water-Temp'),
+      minPumpSpeed: readNumber(n, 'Min-Speed-For-Operation'),
     })),
     filters: collectEquipment(bow, ['Filter'], pumpDetails),
     pumps: collectEquipment(bow, ['Pump'], pumpDetails),
@@ -217,7 +225,23 @@ export function buildTopology(
       .map((n: any) => String(deepFind(n, 'Name') ?? tag)),
   );
 
-  return { mspSystemId, backyardName, bows, unsupported };
+  const airSensor = collectEquipment(backyard, ['Sensor'], (n) => ({
+    isAir: String(deepFind(n, 'Type')) === 'SENSOR_AIR_TEMP',
+  })).find((s) => s.isAir);
+
+  return { mspSystemId, backyardName, bows, airSensor, unsupported };
+}
+
+/**
+ * A pool's own ID. Taking one from the equipment inside it instead would make
+ * every tile look new, and lose their rooms.
+ */
+function readBowId(bow: any): number {
+  const id = Number(bow?.['System-Id'] ?? bow?.SystemId ?? bow?.systemId);
+  if (!(id > 0)) {
+    throw new Error('Hayward sent an incomplete description of your pool.');
+  }
+  return id;
 }
 
 function functionOf(node: any): { function?: string } {
@@ -226,10 +250,12 @@ function functionOf(node: any): { function?: string } {
 }
 
 function pumpDetails(node: any): Partial<EquipmentRef> {
+  const type = deepFind(node, 'Filter-Type') ?? deepFind(node, 'Type');
   return {
     ...functionOf(node),
     min: readNumber(node, 'Min-Pump-Speed'),
     max: readNumber(node, 'Max-Pump-Speed'),
+    variableSpeed: type === undefined ? undefined : /VARIABLE_SPEED/.test(String(type)),
   };
 }
 
@@ -242,9 +268,10 @@ function readNumber(node: any, key: string): number | undefined {
 function collectLights(bow: any): LightRef[] {
   return collectEquipment(bow, ['ColorLogic-Light', 'Light'], (n) => {
     const type = deepFind(n, 'Type');
+    const v2 = deepFind(n, 'V2-Active');
     return {
       type: type === undefined ? undefined : String(type),
-      v2: String(deepFind(n, 'V2-Active')).toLowerCase() === 'yes',
+      v2: v2 === undefined ? undefined : String(v2).toLowerCase() === 'yes',
     };
   });
 }
@@ -261,7 +288,7 @@ function collectEquipment<T extends object = object>(
       if (!Number.isFinite(systemId) || systemId <= 0) continue;
       out.push({
         systemId,
-        name: String(deepFind(n, 'Name') ?? tag),
+        name: String(deepFind(n, 'Name') ?? ''),
         ...extra(n),
       });
     }

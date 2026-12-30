@@ -17,28 +17,18 @@ export class TemperatureSensorAccessory extends BaseAccessory {
       .getCharacteristic(this.platform.Characteristic.CurrentTemperature)
       .setProps({ minValue: -50, maxValue: 100, minStep: 0.1 })
       .onGet(() => {
-        const tempC = this.accessory.context.lastTempC;
-        if (tempC === undefined) {
-          // Never had a reading: say so instead of inventing one.
-          throw new this.platform.hbApi.hap.HapStatusError(
-            this.platform.hbApi.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE,
-          );
-        }
+        this.assertCurrent();
+        const tempC = this.ctx.lastTempC;
+        // Never had a reading: say so instead of inventing one.
+        if (tempC === undefined) throw this.noResponse();
         return tempC;
       });
     this.publish();
   }
 
   onTelemetry(snap: TelemetrySnapshot): void {
-    const bow = this.bowTelemetry(snap);
-    if (!bow) return;
-    const tempF =
-      Number(bow['@_waterTemp']) ||
-      Number(bow['@_temp']) ||
-      Number(bow['@_currentTemp']);
-    // The controller reports -1 while no water flows past the sensor; keep
-    // the last real reading.
-    if (!Number.isFinite(tempF) || tempF <= 0) return;
+    const tempF = this.ctx.kind === 'airTemperature' ? airTempF(snap) : this.waterTempF(snap);
+    if (tempF === undefined) return;
     this.accessory.context.lastTempC =
       Math.round((((tempF - 32) * 5) / 9) * 10) / 10;
     this.publish();
@@ -52,4 +42,23 @@ export class TemperatureSensorAccessory extends BaseAccessory {
       tempC,
     );
   }
+
+  private waterTempF(snap: TelemetrySnapshot): number | undefined {
+    const bow = this.bowTelemetry(snap);
+    const tempF =
+      Number(bow?.['@_waterTemp']) ||
+      Number(bow?.['@_temp']) ||
+      Number(bow?.['@_currentTemp']);
+    // The controller reports -1 while no water flows past the sensor; keep
+    // the last real reading.
+    return tempF > 0 ? tempF : undefined;
+  }
+}
+
+function airTempF(snap: TelemetrySnapshot): number | undefined {
+  const raw = snap.byId.get(0)?.['@_airTemp'];
+  const tempF = raw === undefined || raw === '' ? NaN : Number(raw);
+  // -1 and 255 mean "no reading". A real -1°F is so rare that hiding it is
+  // better than showing it for a broken sensor.
+  return tempF >= -40 && tempF <= 140 && tempF !== -1 ? tempF : undefined;
 }

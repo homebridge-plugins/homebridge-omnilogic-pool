@@ -1,0 +1,72 @@
+name: Tell us what works on your pool
+description: Confirm that equipment works, or that it doesn't. Takes about two minutes.
+title: "Equipment report: "
+labels: [equipment-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The plugin's tests use a simulated controller, so reports from real pools decide what we list as confirmed.
+        **Only test equipment you can see**, and check the result at the equipment, not just in the Home app. Don't test fire features, or a heater when no water is flowing.
+  - type: input
+    id: version
+    attributes: { label: Plugin version, placeholder: 1.2.0-beta.1 }
+    validations: { required: true }
+  - type: input
+    id: homebridge
+    attributes: { label: Homebridge version, placeholder: 2.6.0 }
+    validations: { required: true }
+  - type: dropdown
+    id: controller
+    attributes:
+      label: Controller
+      options: [OmniLogic, OmniHub, Not sure]
+    validations: { required: true }
+  - type: input
+    id: firmware
+    attributes:
+      label: Controller software version
+      description: Shown in the controller's or app's settings, if you can find it.
+  - type: dropdown
+    id: feature
+    attributes:
+      label: What did you test?
+      description: Choose all that had the same result.
+      multiple: true
+      options:
+        - Signing in and finding equipment
+        - Pump turns on at its usual speed
+        - Pump turns off
+        - Pump speed slider
+        - Light on and off
+        - Light show
+        - Light brightness
+        - Waterfall or valve
+        - Other relay
+        - Heater on and off
+        - Heater temperature
+        - Water temperature
+        - Air temperature
+        - Changes made in Hayward's app appear in the Home app
+    validations: { required: true }
+  - type: input
+    id: model
+    attributes:
+      label: Equipment model
+      description: For lights, copy the model from the Homebridge log at startup.
+    validations: { required: true }
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result at the equipment
+      options: [Worked, Worked but the tile was wrong, Did nothing, Did something else]
+    validations: { required: true }
+  - type: textarea
+    id: notes
+    attributes: { label: "Anything else?" }
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Permission
+      options:
+        - label: You can list this result, without my name, in the confirmed equipment table.
