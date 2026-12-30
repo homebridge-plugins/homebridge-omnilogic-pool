@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   feature, or with something the plugin can't recognize, can only be turned off.
   Not yet tried on a real controller.
   [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md#themes) (#65)
+- The settings page shows the plugin's logo. (#51)
 
 ## [1.2.0-beta.6] - 2026-12-30
 
