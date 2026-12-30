@@ -178,7 +178,7 @@ export interface BodyOfWater {
   heaters: EquipmentRef[];
   filters: EquipmentRef[];
   pumps: EquipmentRef[];
-  lights: EquipmentRef[];
+  lights: LightRef[];
   chlorinators: EquipmentRef[];
   relays: EquipmentRef[];
 }
@@ -186,6 +186,12 @@ export interface BodyOfWater {
 export interface EquipmentRef {
   systemId: number;
   name: string;
+}
+
+export interface LightRef extends EquipmentRef {
+  /** Model, such as COLOR_LOGIC_UCL. */
+  type?: string;
+  v2: boolean;
 }
 
 export interface BackyardTopology {
@@ -213,7 +219,7 @@ export function buildTopology(
     heaters: collectEquipment(bow, ['Heater']),
     filters: collectEquipment(bow, ['Filter']),
     pumps: collectEquipment(bow, ['Pump']),
-    lights: collectEquipment(bow, ['ColorLogic-Light', 'Light']),
+    lights: collectLights(bow),
     chlorinators: collectEquipment(bow, ['Chlorinator']),
     relays: collectEquipment(bow, ['Relay']),
   }));
@@ -221,8 +227,22 @@ export function buildTopology(
   return { mspSystemId, backyardName, bows };
 }
 
-function collectEquipment(parent: any, tags: string[]): EquipmentRef[] {
-  const out: EquipmentRef[] = [];
+function collectLights(bow: any): LightRef[] {
+  return collectEquipment(bow, ['ColorLogic-Light', 'Light'], (n) => {
+    const type = deepFind(n, 'Type');
+    return {
+      type: type === undefined ? undefined : String(type),
+      v2: String(deepFind(n, 'V2-Active')).toLowerCase() === 'yes',
+    };
+  });
+}
+
+function collectEquipment<T extends object = object>(
+  parent: any,
+  tags: string[],
+  extra: (node: any) => T = () => ({}) as T,
+): (EquipmentRef & T)[] {
+  const out: (EquipmentRef & T)[] = [];
   for (const tag of tags) {
     for (const n of collectArray(parent, tag)) {
       const systemId = readSystemId(n);
@@ -230,6 +250,7 @@ function collectEquipment(parent: any, tags: string[]): EquipmentRef[] {
       out.push({
         systemId,
         name: String(deepFind(n, 'Name') ?? tag),
+        ...extra(n),
       });
     }
   }

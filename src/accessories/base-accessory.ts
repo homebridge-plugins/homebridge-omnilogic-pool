@@ -91,8 +91,18 @@ export abstract class BaseAccessory {
     value: T,
     fn: () => Promise<void>,
   ): Promise<void> {
+    await this.applySet(label, target, value, () => this.runSet(fn));
+  }
+
+  /** runApiSet for accessories that do their own queueing. */
+  protected async applySet<T>(
+    label: string,
+    target: OptimisticValue<T>,
+    value: T,
+    send: () => Promise<void>,
+  ): Promise<void> {
     try {
-      await target.set(value, () => this.runSet(fn));
+      await target.set(value, send);
       this.requestPostSetRefresh();
     } catch (err: any) {
       this.platform.log.error(`${label} failed:`, err.message);

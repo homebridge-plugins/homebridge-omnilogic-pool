@@ -15,6 +15,7 @@ import {
 } from './omnilogic-api';
 import { AccessoryContext, OmniLogicPlatformConfig } from './types';
 import { TokenStore } from './token-store';
+import { showsForLight } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
 import { SwitchAccessory } from './accessories/switch-accessory';
@@ -198,6 +199,15 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
           this.log.info(`    ${kind} "${e.name}" id=${e.systemId}`);
         }
       }
+      for (const l of bow.lights) {
+        const shows = showsForLight(l.type, l.v2).map((s) => s.name);
+        this.log.info(
+          `    "${l.name}" is a ${l.type ?? 'light of unknown type'}${l.v2 ? ' (V2)' : ''}. ` +
+            (shows.length
+              ? `Shows: ${shows.join(', ')}.`
+              : 'Its shows are not known to this plugin; please open an issue with this line.'),
+        );
+      }
     }
   }
 
@@ -231,6 +241,8 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
             equipmentId: l.systemId,
             bowName: bow.name,
             name: l.name || `${bow.name} Light`,
+            lightType: l.type,
+            lightV2: l.v2,
           });
         }
       }

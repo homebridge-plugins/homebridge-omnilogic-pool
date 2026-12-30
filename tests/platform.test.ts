@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import type { AxiosInstance } from 'axios';
@@ -9,6 +9,7 @@ import { HomebridgeAPI } from 'homebridge/lib/api';
 import { User } from 'homebridge/lib/user';
 
 import { HOLD_MS } from '../src/accessories/optimistic-value';
+import { ALL_SHOW_NAMES } from '../src/light-shows';
 import { OmniLogicPlatform } from '../src/platform';
 import { AccessoryContext } from '../src/types';
 
@@ -37,6 +38,7 @@ class FakeCloud {
     heater: 'no',
     lightState: 0,
     currentShow: 3,
+    brightness: 4,
     relay: 0,
     chlorinator: 0,
   };
@@ -51,7 +53,7 @@ class FakeCloud {
       <BodyOfWater systemId="1" waterTemp="${s.waterTemp}" flow="1"/>
       <Filter systemId="2" filterState="${s.filterSpeed ? 1 : 0}" filterSpeed="${s.filterSpeed}" lastSpeed="100"/>
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
-      <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="4" specialEffect="0"/>
+      <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       <Relay systemId="5" relayState="${s.relay}"/>
       <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/></STATUS>`;
   }
@@ -191,6 +193,126 @@ describe('lights (#19)', () => {
       cloud.sent.map((c) => [c.name, c.params.EquipmentID, c.params.PoolID, c.params.IsOn]),
       [['SetUIEquipmentCmd', '4', '1', '1'], ['SetUIEquipmentCmd', '4', '1', '0']],
     );
+  });
+});
+
+describe('light colors and shows (#19)', () => {
+  const useLight = async (type: string, v2: boolean, lightShows: string[]) => {
+    cloud.msp = MSP.replace(
+      '<Name>Pool Light</Name>',
+      `<Name>Pool Light</Name><Type>${type}</Type><V2-Active>${v2 ? 'yes' : 'no'}</V2-Active>`,
+    );
+    platform = makePlatform({ lightShows });
+    await discover();
+  };
+  const acc = () => platform.accessories.find((a) => a.displayName === 'Pool Light')!;
+  const showSwitches = () => acc().services.filter((s) => s.subtype?.startsWith('show-'));
+  const showOn = (name: string) =>
+    showSwitches()
+      .find((s) => s.displayName === name)!
+      .getCharacteristic(hb.hap.Characteristic.On);
+
+  it('adds only chosen shows, and only those the light has', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, ['Emerald', 'Warm Red']);
+    assert.deepEqual(showSwitches().map((s) => s.displayName), ['Emerald']);
+  });
+
+  for (const [type, v2, command, id] of [
+    ['COLOR_LOGIC_4_0', false, 'SetStandAloneLightShow', '3'],
+    ['COLOR_LOGIC_UCL', false, 'SetStandAloneLightShow', '5'],
+    ['COLOR_LOGIC_UCL', true, 'SetStandAloneLightShowV2', '5'],
+  ] as const) {
+    it(`sends Emerald as ${id} to a ${type}${v2 ? ' V2' : ''}`, async () => {
+      await useLight(type, v2, ['Emerald']);
+      await showOn('Emerald').handleSetRequest(true);
+      assert.deepEqual(
+        cloud.sent.map((c) => [c.name, c.params.LightID, c.params.PoolID, c.params.Show, c.params.Speed, c.params.Brightness]),
+        [[command, '4', '1', id, '4', '4']],
+      );
+      // The V1 fields are what 1.0.4 sent, which real lights obeyed (#19).
+      const fields = Object.keys(cloud.sent[0].params);
+      assert.equal(fields.includes('Version'), v2);
+      assert.equal(fields.includes('Reserved'), !v2);
+      assert.equal(light(), true);
+    });
+  }
+
+  it('shows which one is playing, and follows changes made at the pool', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, ['Emerald', 'USA']);
+    assert.equal(showOn('Emerald').value, false);
+    cloud.state.lightState = 6;
+    await poll();
+    assert.equal(showOn('Emerald').value, true);
+    await showOn('USA').handleSetRequest(true);
+    assert.equal(showOn('Emerald').value, false);
+    assert.equal(showOn('USA').value, true);
+  });
+
+  it('turns the light off with the switch of the playing show only', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, ['Emerald', 'USA']);
+    cloud.state.lightState = 6;
+    await poll();
+    await showOn('USA').handleSetRequest(false);
+    assert.equal(cloud.sent.length, 0);
+    await showOn('Emerald').handleSetRequest(false);
+    assert.deepEqual(cloud.sent.map((c) => [c.name, c.params.IsOn]), [['SetUIEquipmentCmd', '0']]);
+    assert.equal(light(), false);
+  });
+
+  it('sends a scene as one command', async () => {
+    await useLight('COLOR_LOGIC_UCL', true, ['Emerald', 'Mardi Gras']);
+    cloud.state.lightState = 6;
+    cloud.state.currentShow = 5;
+    await poll();
+    await Promise.all([
+      showOn('Emerald').handleSetRequest(false),
+      write('Pool Light', 'Lightbulb', 'On', true),
+      write('Pool Light', 'Lightbulb', 'Brightness', 40),
+      showOn('Mardi Gras').handleSetRequest(true),
+    ]);
+    assert.deepEqual(
+      cloud.sent.map((c) => [c.name, c.params.Show, c.params.Brightness]),
+      [['SetStandAloneLightShowV2', '15', '1']],
+    );
+  });
+
+  it('puts the real state back when the controller refuses', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, ['USA']);
+    cloud.setStatus = 5;
+    await assert.rejects(showOn('USA').handleSetRequest(true));
+    assert.equal(showOn('USA').value, false);
+    assert.equal(light(), false);
+  });
+
+  it('offers brightness on V2 lights only, keeping the show', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, []);
+    const { Lightbulb } = hb.hap.Service;
+    const { Brightness } = hb.hap.Characteristic;
+    assert.equal(acc().getService(Lightbulb)!.testCharacteristic(Brightness), false);
+
+    await useLight('COLOR_LOGIC_UCL', true, []);
+    cloud.state.brightness = 2;
+    await poll();
+    assert.equal(pushed('Pool Light', 'Lightbulb', 'Brightness'), 60);
+    await write('Pool Light', 'Lightbulb', 'Brightness', 75);
+    assert.deepEqual([cloud.sent[0].params.Show, cloud.sent[0].params.Brightness], ['3', '3']);
+    // HomeKit keeps the 75 it sent until the next refresh.
+    await poll();
+    assert.equal(pushed('Pool Light', 'Lightbulb', 'Brightness'), 80);
+  });
+
+  it('removes a switch when its show is no longer chosen', async () => {
+    await useLight('COLOR_LOGIC_4_0', false, ['Emerald', 'USA']);
+    const cached = platform.accessories as PlatformAccessory<AccessoryContext>[];
+    platform = makePlatform({ lightShows: ['USA'] });
+    cached.forEach((a) => platform.configureAccessory(a));
+    await discover();
+    assert.deepEqual(showSwitches().map((s) => s.displayName), ['USA']);
+  });
+
+  it('offers every show in the settings screen', () => {
+    const schema = JSON.parse(readFileSync('config.schema.json', 'utf8'));
+    assert.deepEqual(schema.schema.properties.lightShows.items.enum, ALL_SHOW_NAMES);
   });
 });
 

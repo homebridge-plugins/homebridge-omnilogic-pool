@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Pick your light's color or show.** Choose favorites under *Light Colors
+  and Shows* in the plugin settings, and each becomes a switch you can use in
+  the Home app, with Siri, in scenes and in automations. (#19)
+- **Dim your lights** from the Home app, on lights that support it. (#19)
+- The log lists your light's model and its shows each time the plugin starts.
+
 ## [1.1.0] - 2026-12-30
 
 **Recommended for everyone.** Before this version, changes at the pool didn't

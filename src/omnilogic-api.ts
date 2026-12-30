@@ -296,6 +296,38 @@ export class OmniLogicApi {
     ]);
   }
 
+  /**
+   * Pick a show. This also turns the light on. The two commands differ in
+   * more than their name: only V2 takes Version, only V1 takes Reserved.
+   */
+  async setLightShow(
+    mspSystemId: number,
+    bowId: number,
+    lightId: number,
+    look: { show: number; speed: number; brightness: number; v2: boolean },
+  ): Promise<void> {
+    const version: RequestParameter[] = [
+      { name: 'Version', dataType: 'String', value: '0' },
+    ];
+    const reserved: RequestParameter[] = [
+      { name: 'Reserved', dataType: 'byte', value: 0 },
+    ];
+    await this.callMutation(
+      look.v2 ? 'SetStandAloneLightShowV2' : 'SetStandAloneLightShow',
+      [
+        { name: 'MspSystemID', dataType: 'int', value: mspSystemId },
+        ...(look.v2 ? version : []),
+        { name: 'PoolID', dataType: 'int', value: bowId },
+        { name: 'LightID', dataType: 'int', value: lightId },
+        { name: 'Show', dataType: 'byte', value: look.show },
+        { name: 'Speed', dataType: 'byte', value: look.speed },
+        { name: 'Brightness', dataType: 'byte', value: look.brightness },
+        ...(look.v2 ? [] : reserved),
+        ...NO_SCHEDULE,
+      ],
+    );
+  }
+
   // ----- internals ---------------------------------------------------------
 
   private async callMutation(
