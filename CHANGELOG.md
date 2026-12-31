@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Updated the tools used to build and test the plugin, clearing all 5 `npm audit`
+  reports (4 moderate, 1 low). All were in development tools. What gets installed
+  with the plugin had none before or after.
+
 ## [1.3.0] - 2026-12-31
 
 See your pool on one page, and hear about it when something looks wrong.
