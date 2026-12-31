@@ -1,9 +1,9 @@
 # The pool page
 
-**You need version 1.3.0-beta.1 or newer.**
+**You need version 1.3.0 or newer.**
 
 A page on your home network that shows your pool at a glance, on any phone,
-tablet or computer at home. It is only in the test version for now.
+tablet or computer at home.
 
 <p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="620" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
 
