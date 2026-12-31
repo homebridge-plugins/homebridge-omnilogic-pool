@@ -16,13 +16,14 @@ through Hayward's cloud, so it needs the internet.
 [Siri](https://github.com/kzaky/OmniLogic/blob/main/docs/siri.md) ·
 [Light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md) ·
 [Automations and alerts](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md) ·
+[Pool page](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md) ·
 [Troubleshooting](https://github.com/kzaky/OmniLogic/blob/main/docs/troubleshooting.md) ·
 [Which plugin suits you?](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md) ·
 [What's new](https://github.com/kzaky/OmniLogic/blob/main/CHANGELOG.md)
 
 > **What we haven't seen on a real pool yet:** light colors and brightness, pump
-> sliders, timers, alerts, spillover, themes, control without the internet, and the
-> safety limits. They were tested on a simulated controller. Watch the equipment
+> sliders, timers, alerts, spillover, themes, the pool page, control without the
+> internet, and the safety limits. They were tested on a simulated controller. Watch the equipment
 > the first time you use one, then
 > [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
 
@@ -59,7 +60,7 @@ Your equipment is found and added for you.
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
 | Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
 | Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
-| Pump Stopped, Heater Left On and Pool Offline, if you choose | Contact sensors | [Get a notification](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong) when the filter pump hasn't run, a heater stays switched on, or the plugin can't get your pool's status |
+| Pump Stopped, Heater Left On and Pool Offline, if you choose (1.3.0 beta) | Contact sensors | [Get a notification](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong) when the filter pump hasn't run, a heater stays switched on, or the plugin can't get your pool's status |
 
 **Turn things off by themselves:** set a time for any light, pump, heater or
 waterfall under **Turn Off After a Set Time**. It counts from when you turn it on
@@ -71,6 +72,19 @@ set the pool light to blue" gives you Deep Blue Sea on a ColorLogic light. The w
 moving show such as Mardi Gras; pick those under **Light Colors and Shows** to
 get a switch for each.
 [More about light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md)
+
+## See your pool on one page
+
+**In the 1.3.0 beta.** To get it, open the plugin's menu in Homebridge, choose
+**Manage Version** and pick the newest beta.
+
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="560" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
+
+Turn on **Pool Page** and open it on any phone or computer at home. It
+shows the water temperature, what is on, and about when the spa will be ready.
+It only shows for now: it can't change anything, and it has been tested on a
+simulated controller, not a real pool. The picture uses made-up values.
+[More about the pool page](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
 
 ## Know before you rely on it
 
@@ -134,6 +148,9 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `lightShows` | `[]` | Colors and shows to add, such as `["Deep Blue Sea", "Mardi Gras"]` |
 | `controllerAddress` | none | Optional. Your controller's address at home, for when Hayward can't be reached, and for themes |
 | `themes` | `[]` | Themes to show as switches, such as `[{"id": 40, "name": "Party"}]`. They need the controller address. Not yet tried on a real controller |
+| `showPoolPage` | `false` | A page on your home network that shows your pool. It can't change anything yet |
+| `poolPagePasscode` | none | Needed for the pool page. At least 8 characters, and not your OmniLogic password |
+| `poolPagePort` | `8588` | Where the pool page opens. Never forward it on your router or put it behind a tunnel, because the plugin can't always tell |
 | `pollIntervalSeconds` | `30` | Seconds between checks, from 15 to 600 |
 | `debug` | `false` | Log an outline of each message to and from Hayward |
 | `printSupportReport` | `false` | Print a report for a bug report in the log, once |

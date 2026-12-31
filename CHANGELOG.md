@@ -7,8 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0-beta.1] - 2026-12-31
+
+**A test version.** The new parts were tested on a simulated controller, not on
+real pool equipment. All of them are off until you choose them, and none of them
+can turn anything on or off.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. The new alerts can't tell
+either. If something looks wrong, check that Hayward's app shows your controller
+as online. (#67)
+
 ### Added
 
+- **A pool page on your home network, to look at only.** Turn it on and set a
+  passcode, then open it on any phone or computer at home.
+  While the heater burns it says about when the water will be ready, judged by
+  how fast it warms.
+  Not yet tried on a real pool.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
 - **Three alerts, each off until you choose it.** *Pump Stopped* opens when the
   filter pump hasn't run for the hours you choose, *Heater Left On* when a
   heater stays switched on for that long, and *Pool Offline* when the plugin has

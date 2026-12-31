@@ -327,6 +327,27 @@
           }
         },
         "description": "Themes to show as switches. Not yet tried on a real controller. They need the controller address. A theme can start pumps and heaters. To find yours, press Check on the first page. If you add a theme here, the log lists them all once the controller answers."
+      },
+      "showPoolPage": {
+        "title": "Pool Page",
+        "type": "boolean",
+        "default": false,
+        "description": "Opens a page on your home network that shows your pool on any phone or computer. It only shows; it can't change anything yet. It needs a passcode, and shows all your equipment except what you hide by its Equipment ID."
+      },
+      "poolPagePasscode": {
+        "title": "Pool Page Passcode",
+        "type": "string",
+        "minLength": 8,
+        "format": "password",
+        "description": "At least 8 characters, and not your OmniLogic password. Each phone asks for it once. A new passcode signs every phone out. Homebridge stores it in plain text."
+      },
+      "poolPagePort": {
+        "title": "Pool Page Port",
+        "type": "integer",
+        "default": 8588,
+        "minimum": 1024,
+        "maximum": 65535,
+        "description": "Only change this if something else uses it. Never forward it on your router or put it behind a tunnel; away from home, use a VPN."
       }
     }
   },
@@ -438,6 +459,17 @@
         "pollIntervalSeconds",
         "debug",
         "printSupportReport"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Pool Page",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "showPoolPage",
+        "poolPagePasscode",
+        "poolPagePort"
       ]
     }
   ]

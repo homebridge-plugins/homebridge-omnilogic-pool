@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Pool</title>
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="page.css">
+<script src="words.js" defer></script>
+<script src="water.js" defer></script>
+<script src="page.js" defer></script>
+</head>
+<body>
+<section id="view">
+  <canvas id="water" aria-hidden="true"></canvas>
+  <form id="pair" hidden>
+    <svg class="logo" viewBox="0 0 512 512" aria-hidden="true">
+      <defs><clipPath id="olp-logo-pool"><rect x="48" y="176" width="416" height="256" rx="128"/></clipPath></defs>
+      <rect width="512" height="512" rx="112" fill="#2272C3"/>
+      <rect x="48" y="176" width="416" height="256" rx="128" fill="#073763"/>
+      <path d="M120 366V104a25 25 0 0 1 50 0M212 366V104a25 25 0 0 1 50 0M120 236H212M120 290H212" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+      <path clip-path="url(#olp-logo-pool)" d="M32 332q24-28 48 0t48 0 48 0 48 0 48 0 48 0 48 0 48 0 48 0V448H32Z" fill="#0B8FB3"/>
+      <rect x="48" y="176" width="416" height="256" rx="128" fill="none" stroke="#fff" stroke-width="26"/>
+      <circle cx="336" cy="304" r="86" fill="#FFC52E" stroke="#073763" stroke-width="16"/>
+    </svg>
+    <h1>Your pool</h1>
+    <label for="passcode">Passcode</label>
+    <div><input id="passcode" type="password" autocomplete="current-password" required><button>Open</button></div>
+    <p id="pair-message" role="alert"></p>
+    <p>The passcode is in the plugin's settings in Homebridge.</p>
+  </form>
+  <div id="words" hidden>
+    <h1 id="name" class="unseen">Your pool</h1>
+    <div id="top"><div id="which" role="group" aria-label="Show"></div><p id="air"></p></div>
+    <p id="number"></p>
+    <p id="say" role="status"></p>
+  </div>
+</section>
+<main id="list" hidden>
+  <div id="note" role="alert"></div>
+  <ul id="items"></ul>
+  <footer><p>View only. Unofficial, not made or endorsed by Hayward.</p><button id="leave">Sign out</button></footer>
+</main>
+</body>
+</html>
