@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+See your pool on one page, and hear about it when something looks wrong.
+Everything new is off until you choose it, and none of it can turn anything on
+or off. Your tiles, rooms, scenes and settings stay as they are.
+
+### New
+
+- **A pool page on your home network, to look at only.** Turn it on and set a
+  passcode, then open it on any phone or computer at home. While the heater
+  burns it says about when the water will be ready.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
+- **Three alerts that Apple Home can send you.** *Pump Stopped* when the filter
+  pump hasn't run for the hours you choose, *Heater Left On* when a heater stays
+  switched on for that long, and *Pool Offline* when the plugin has had no pool
+  status for 15 minutes.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong)
+
+Both were tested on a simulated controller, not yet on a real pool.
+[Tell us how it goes](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md)
+
+### Changed
+
+- A simpler start to the README.
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values. The plugin and the pool page show them as current, and the
+alerts can't tell. If something looks wrong, check that Hayward's app shows your
+controller as online. (#67)
+
 ## [1.3.0-beta.1] - 2026-12-31
 
 **A test version.** The new parts were tested on a simulated controller, not on

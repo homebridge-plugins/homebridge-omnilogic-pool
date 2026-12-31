@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.2.0/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.3.0/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
 
 # Hayward OmniLogic Pool for Homebridge
 
@@ -54,7 +54,7 @@ Your equipment is found and added for you.
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
 | Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
 | Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
-| Pump Stopped, Heater Left On and Pool Offline, if you choose (1.3.0 beta) | Contact sensors | [Get a notification](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong) when the filter pump hasn't run, a heater stays switched on, or the plugin can't get your pool's status |
+| Pump Stopped, Heater Left On and Pool Offline, if you choose | Contact sensors | [Get a notification](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong) when the filter pump hasn't run, a heater stays switched on, or the plugin can't get your pool's status |
 
 **Turn things off by themselves:** set a time for any light, pump, heater or
 waterfall under **Turn Off After a Set Time**. It counts from when you turn it on
@@ -69,15 +69,12 @@ get a switch for each.
 
 ## See your pool on one page
 
-**In the 1.3.0 beta.** To get it, open the plugin's menu in Homebridge, choose
-**Manage Version** and pick the newest beta.
-
-<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="560" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.3.0/assets/pool-page.jpg" width="560" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
 
 Turn on **Pool Page** and open it on any phone or computer at home. It
 shows the water temperature, what is on, and about when the spa will be ready.
-It only shows for now: it can't change anything, and it has been tested on a
-simulated controller, not a real pool. The picture uses made-up values.
+It only shows for now: it can't change anything. The picture uses made-up
+values.
 [More about the pool page](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md)
 
 ## Know before you rely on it

@@ -17,7 +17,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `no-install-scripts` | Pass | `package.json` has none |
 | `no-bundled-homebridge` | Pass | Only in `devDependencies` |
 | `npm-dependencies` | Pass | `axios` and `fast-xml-parser`, both from npm |
-| `not-a-beta` | Pass | `latest` is 1.2.0. The publish workflow sends betas to `beta` |
+| `not-a-beta` | Pass | `latest` is 1.3.0. The publish workflow sends betas to `beta` |
 | `homebridge-version` | Pass | `engines` covers 2.6.0. Boot test runs on it |
 | `node-versions` | Pass since 1.1.1 | `engines` has 22, 24 and 26. CI runs all three |
 | `loads` | Pass | Boot test |
@@ -47,7 +47,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `free-to-use` | Pass | No paid parts |
 | `source-public` | Pass | Public on GitHub |
 | `github-name` | Pass | Same name in `package.json` on GitHub and npm |
-| `github-version` | Pass | GitHub has 1.3.0-beta.1, npm's `latest` is 1.2.0 |
+| `github-version` | Pass | 1.3.0 on both |
 | `github-releases` | Pass | Each version since 1.1.0 has one |
 | `readable-code` | Pass | Plain compiled TypeScript, not minified |
 | `licence` | Pass | Apache-2.0 |
@@ -59,7 +59,7 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `transport-keywords` | Pass since 1.1.1 | `supports-hap` |
 | `not-deprecated` | Pass | npm |
 | `not-archived` | Pass | GitHub setting |
-| `recent-version` | Pass | 1.3.0-beta.1, 31 December 2026 |
+| `recent-version` | Pass | 1.3.0, 31 December 2026 |
 | `no-critical-vulnerabilities` | Pass | `npm audit --omit=dev` finds none. CI checks it |
 | `no-high-vulnerabilities` | Pass | Same |
 | Friendly code review | Needs the owner | Ask Homebridge to look again after this release |

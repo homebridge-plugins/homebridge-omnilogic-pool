@@ -86,7 +86,7 @@ never turn anything on or off.
 your controller is offline, Hayward repeats its last values, so none of these
 can tell. Not yet tried on a real pool.
 
-The last three need version 1.3.0-beta.1 or newer.
+The last three need version 1.3.0 or newer.
 
 ## Spa evening
 
