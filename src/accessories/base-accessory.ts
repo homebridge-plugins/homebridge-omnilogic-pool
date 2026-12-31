@@ -140,6 +140,9 @@ export abstract class BaseAccessory {
     return () => this.offTimer.offAccepted(starts);
   }
 
+  /** Called every few seconds, also while there is no pool status. */
+  tick(): void {}
+
   checkOffTimer(): void {
     // Not known yet whether its tile was hidden, which decides what to do.
     const isUnclear = !this.ctx.checked && !this.leaving;

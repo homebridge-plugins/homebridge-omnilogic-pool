@@ -56,9 +56,35 @@ anyone gets in.**
 
 ## Tell me when something is wrong
 
-Turn on **Pool Needs Attention Alert** the same way. The sensor opens when Hayward
-lists an alarm or service mode is left on. Closed means that nothing is
-reported, not that the water is safe.
+These sensors are off until you choose them, the same way as **Spa Ready Alert**.
+Turn on notifications for each one in the Home app. They only tell you. They
+never turn anything on or off.
+
+| Alert | It opens when | It closes when |
+| --- | --- | --- |
+| **Pool Needs Attention** | Hayward lists an alarm, or service mode is left on | Neither is reported any more |
+| **Pump Stopped** | The pool's filter pump hasn't been seen running for the hours you chose | The pump runs |
+| **Heater Left On** | A heater has been switched on for the hours you chose | It is switched off |
+| **Pool Offline** | The plugin has had no pool status for 15 minutes | A status arrives |
+
+- **Pump Stopped:** choose more hours than the pump's longest normal break. 24
+  suits a pump that runs every day. If you close your pool for the winter, it
+  opens once and stays open. After two hours without a pool status it starts
+  counting again, because the pump may have run. A pump that the controller
+  has paused counts as neither running nor stopped.
+- **Heater Left On:** each pool and spa with a heater gets its own sensor.
+  Many people leave a pool heater on all season, so turn on notifications only
+  for the one you care about, such as the spa. "On" means switched on, not
+  burning. Time in which the plugin got no status for over two hours isn't
+  counted. To also turn it off by itself, set a time under **Turn Off After a Set
+  Time**.
+- **Pool Offline:** it waits longer than 15 minutes if you let the plugin check
+  less often than every 5 minutes. If your home's internet is down, Apple may not be able to
+  notify you until it is back.
+
+**Closed means that nothing was noticed, not that the water is safe.** If only
+your controller is offline, Hayward repeats its last values, so none of these
+can tell. Not yet tried on a real pool.
 
 ## Spa evening
 

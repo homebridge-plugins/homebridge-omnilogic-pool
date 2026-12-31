@@ -255,6 +255,28 @@
         "default": false,
         "description": "Adds a sensor that opens when Hayward lists an alarm or the controller is left in service mode. Closed means nothing is reported, not that the water is safe. Not yet tried on a real controller."
       },
+      "pumpAlertHours": {
+        "title": "Pump Stopped Alert, After Hours",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168,
+        "placeholder": "24",
+        "description": "Adds a sensor for each pool that opens when its filter pump hasn't been seen running for this many hours. Choose more than its longest normal break: 24 suits a pump that runs every day. Leave empty for no alert. Not yet tried on a real pool."
+      },
+      "heaterAlertHours": {
+        "title": "Heater Left On Alert, After Hours",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168,
+        "placeholder": "6",
+        "description": "Adds a sensor for each pool and spa with a heater that opens when the heater has been switched on for this many hours. It turns nothing off. Leave empty for no alert. Not yet tried on a real pool."
+      },
+      "showOfflineAlert": {
+        "title": "Pool Offline Alert",
+        "type": "boolean",
+        "default": false,
+        "description": "Adds a sensor that opens when the plugin has had no pool status for 15 minutes, or longer if you let it check less often than every 5 minutes. It can't tell when only your controller is offline, because Hayward then repeats its last values."
+      },
       "offTimers": {
         "title": "Turn Off After a Set Time",
         "type": "array",
@@ -339,6 +361,9 @@
         "showAirTemperature",
         "showSpaReady",
         "showPoolAlert",
+        "pumpAlertHours",
+        "heaterAlertHours",
+        "showOfflineAlert",
         {
           "key": "offTimers",
           "type": "array",
