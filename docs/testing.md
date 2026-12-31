@@ -43,7 +43,7 @@ read it before you post it.
 | What a fire pit is called (`Function`) | Restart Homebridge |
 | Whether the chlorinator reports on and off (`enable`) | Turn it on and off in Hayward's app |
 | Whether we read the chlorinator's codes correctly (`chlrAlert`, `chlrError`) | A log, and what Hayward's app shows at that time: low salt, for example, or no problem at all |
-| How an offline controller looks (`Backyard`, `status`) | Have a log from before and after it goes offline |
+| How an offline controller looks (`Backyard`, `status`) | Have a log from before and after it goes offline. We have one from while it was offline, [below](#what-we-have-seen-on-a-real-controller) |
 | Whether the heater says when it is burning (`heaterState`) | A log while it heats, and one after it reaches its temperature |
 | Whether the controller says that it runs the pump to protect the pipes from frost (`whyFilterIsOn`) | A log from a freezing day while the pump runs by itself |
 | Whether a spa that shares its pump with the pool reports the right temperature (`waterTemp`) | A log of a full warm-up |
@@ -89,3 +89,24 @@ heaters, so stand next to the equipment, with water flowing and nobody in it.
 Tell us what happened in an
 [equipment report](https://github.com/kzaky/OmniLogic/issues/new?template=equipment_report.yml),
 also if all of it worked. Only then try a theme with a pump or a heater.
+
+## What we have seen on a real controller
+
+**An offline controller, 31 December 2026.** The pool was closed for winter and
+the controller had no connection to Hayward. Its own diagnostics showed an
+address on the home network but no connection to Hayward's service.
+
+- Hayward answered every request normally (HTTP 200). 59 status replies in
+  about an hour were identical.
+- `Backyard` stayed at `status=4 state=1`. Nothing in the reply said the
+  controller was offline.
+- `airTemp` stayed at 62. The controller's own screen read 33°F.
+- The tiles, the pool page and the alerts all treated these values as current.
+
+So `status` alone doesn't show an offline controller. We still need a log from
+before and after one goes offline, to see whether any field changes. (#67)
+
+**The settings page and the pool page** worked on the same account that day:
+**Find my pool** listed the heater, filter pump, chlorinator and water
+temperature, and the [pool page](pool-page.md#what-has-been-tried-on-a-real-pool)
+matched the log.

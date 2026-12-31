@@ -55,8 +55,25 @@ The water behind the number moves, and picks up the color of your light.
 - **It only works at home.** Never forward its port on your router or put it
   behind a tunnel. The plugin can't always tell, and the page is not built for
   the internet.
-- **It has not been tried on a real pool.** It was tested on a simulated
-  controller, in Chrome only.
+- **It can't tell when Hayward's values are old.** If your controller is
+  offline, Hayward repeats its last values and the page shows them as current.
+  We saw this on a real controller: the page showed 62° air on a freezing day.
+  (#67)
+
+## What has been tried on a real pool
+
+On 31 December 2026, on a real Hayward OmniLogic account with the pool closed
+for winter, in Chrome on a Mac:
+
+- The passcode screen opened the page, and the page stayed signed in after
+  Homebridge restarted.
+- Every row matched the plugin's log: heater, filter pump and chlorinator off,
+  and "The water isn't being measured" while no water was flowing.
+- The page offered nothing to change.
+
+Not yet tried on a real pool: the page with equipment running, the time the
+water will be ready, a spa, and browsers other than Chrome. Those were tested
+on a simulated controller.
 
 The page asks the plugin, never Hayward, so opening it often adds no load to
 your Hayward account.
