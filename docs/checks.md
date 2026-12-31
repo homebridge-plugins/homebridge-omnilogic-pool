@@ -2,7 +2,9 @@
 
 How the code here does on each of
 [Homebridge's published checks](https://github.com/homebridge/plugins/blob/latest/CHECKS.md),
-as of 30 December 2026. These are our own results. Homebridge decides.
+as of 31 December 2026. These are our own results. Homebridge decides, and on
+31 December 2026 it listed the plugin as
+[certified](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge).
 
 At version 1.1.0 it left three open: `node-versions`, `transport-keywords` and
 the code review. 1.1.1 fixed the first two.
@@ -62,4 +64,4 @@ real Homebridge 1 and 2, and starts it. CI runs it on every change.
 | `recent-version` | Pass | 1.3.0, 31 December 2026 |
 | `no-critical-vulnerabilities` | Pass | `npm audit --omit=dev` finds none. CI checks it |
 | `no-high-vulnerabilities` | Pass | Same |
-| Friendly code review | Needs the owner | Ask Homebridge to look again after this release |
+| Friendly code review | Pass | Homebridge lists the plugin as certified |
