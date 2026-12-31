@@ -21,12 +21,6 @@ through Hayward's cloud, so it needs the internet.
 [Which plugin suits you?](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md) ·
 [What's new](https://github.com/kzaky/OmniLogic/blob/main/CHANGELOG.md)
 
-> **What we haven't seen on a real pool yet:** light colors and brightness, pump
-> sliders, timers, alerts, spillover, themes, the pool page, control without the
-> internet, and the safety limits. They were tested on a simulated controller. Watch the equipment
-> the first time you use one, then
-> [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
-
 ## Set it up
 
 You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
