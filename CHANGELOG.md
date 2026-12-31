@@ -16,6 +16,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on or off. Not yet tried on a real pool.
   [More](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong)
 
+## [1.2.0] - 2026-12-31
+
+Color, timers, alerts and a proper settings page, and honest tiles when Hayward
+is down. Your tiles, rooms, scenes and settings stay as they are.
+
+**What hasn't been tried on a real pool:** the new controls, alerts, limits and
+the home network connection were tested on a simulated controller. Most are off
+until you choose them. Light colors and brightness appear by themselves, so
+watch the light the first time.
+[How to help](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md)
+
+### What changes when you update
+
+- **Fire features can no longer be turned on** from Apple Home, Siri or an
+  automation, because nobody may be watching. A tile you already have stays and can
+  turn the feature off. Automations that turn one on stop working. (#31)
+- **Pumps start at their usual speed.** Before, turning one on set it to 100%.
+- **Tiles show No Response when the data is old,** after about two minutes,
+  instead of the last value. (#40)
+- **A change counts only when Hayward confirms it.** An unclear answer is now an
+  error, so a heater can't look off while it still runs.
+- **Heaters and pumps stay within your controller's limits,** and you can set a lower
+  maximum temperature. If a heater is set above it, turning it on lowers
+  it first. (#32)
+- **Nothing is turned on during service mode.** "Off" always goes through. This
+  is a courtesy, not a safety lock. (#43)
+- **"Heating" shows only while the heater runs,** if your controller reports
+  that. (#52)
+
+### New
+
+- **Light colors, brightness and shows.** Use the color wheel or ask Siri. Your
+  light has a fixed set of colors, so you get the closest one. Pick your
+  favorite shows in the settings, and each becomes a switch.
+  [More](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md) (#19)
+- **A settings page that finds your pool.** See your equipment before you save,
+  tick what appears in Apple Home, and copy a support report without private
+  details. (#46, #47, #48, #50)
+
+Off until you choose them:
+
+- **Turn things off by themselves** after a time you set. The timer survives a
+  restart. (#61)
+- **Spa Ready** and **Pool Needs Attention,** two sensors that let Apple Home
+  notify you. (#55, #60)
+- **A speed slider** for variable-speed pumps. Apple Home shows them as fans, so
+  "turn off the fans" also stops the pump. (#54)
+- **Air temperature,** if your controller has a sensor. (#56)
+- **Control when the internet is down,** and your controller's **themes** as
+  switches, if you add its address. A theme can start pumps and heaters.
+  [How it works](https://github.com/kzaky/OmniLogic/blob/main/docs/home-network.md) (#64, #65)
+- **A spillover switch,** as an experiment. (#59)
+
+### Fixed
+
+- **A tile is never removed because Hayward left it out of a reply,** so rooms
+  and automations survive a bad day at Hayward. (#38)
+- **"Off" goes first,** and a tap that can't get through fails visibly. (#39, #42)
+- **A rejected password is tried rarely,** so Hayward is less likely to lock
+  your account. (#41)
+- Debug logs hide addresses, names and IDs. If you posted a log from an older
+  version, check it. (#30)
+- Updated the XML parser, clearing the last security advisory in what gets
+  installed. (#22)
+
+**Known problem:** when the pool controller itself is offline, Hayward repeats
+its last values and the plugin shows them as current. If something looks wrong,
+check that Hayward's app shows your controller as online. (#67)
+
+The betas below list every change.
+
 ## [1.2.0-beta.8] - 2026-12-30
 
 **A test version.** Most of it was tested on a simulated controller, not on real

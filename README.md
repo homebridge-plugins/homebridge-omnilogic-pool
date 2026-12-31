@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.2.0-beta.3/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/v1.2.0/assets/logo.svg" width="120" alt="A swimming pool shaped like a switch, with the sun as its knob"></p>
 
 # Hayward OmniLogic Pool for Homebridge
 
@@ -20,13 +20,11 @@ through Hayward's cloud, so it needs the internet.
 [Which plugin suits you?](https://github.com/kzaky/OmniLogic/blob/main/docs/which-plugin.md) ·
 [What's new](https://github.com/kzaky/OmniLogic/blob/main/CHANGELOG.md)
 
-<!-- beta:start -->
-> **Some of this is only in the test version.** Light colors and brightness,
-> pump sliders, air temperature, themes, control without the internet and the safety limits
-> have been tested on a simulated controller, not yet on real equipment. To try them, choose the
-> newest beta in step 2, then
+> **What we haven't seen on a real pool yet:** light colors and brightness, pump
+> sliders, timers, alerts, spillover, themes, control without the internet, and the
+> safety limits. They were tested on a simulated controller. Watch the equipment
+> the first time you use one, then
 > [tell us what works](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
-<!-- beta:end -->
 
 ## Set it up
 
@@ -34,7 +32,7 @@ You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
 20, 22, 24 or 26, and an OmniLogic login that shows your pool in Hayward's app.
 
 1. In Homebridge, open **Plugins** and search for **Hayward OmniLogic Pool**.
-2. Install it. For a beta, open the plugin's menu and choose **Manage Version**.
+2. Install it.
 3. Enter your OmniLogic email and password. Press **Find my pool** to check them
    and see your equipment, then save. If Homebridge offers a **child bridge**,
    accept it: a problem with one plugin then can't slow down the others.
