@@ -32,6 +32,10 @@ with the Home app.
 
 ## Tiles show No Response
 
+If the log says that Hayward shows your pool controller as offline, check that
+the controller has power and is on your network. The tiles come back by
+themselves.
+
 The plugin hasn't heard from your controller for about two minutes. It recovers
 by itself when Hayward does. If Hayward's app works and the tiles don't recover
 in ten minutes, please

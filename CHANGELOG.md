@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **An offline controller shows No Response instead of old values.** Hayward
+  keeps repeating the last status of a controller it can't reach. The plugin now
+  notices, says once in the log what to check, and recovers by itself. Timers
+  and alerts no longer trust those old values, *Pool Offline* opens, and with
+  your controller's address the plugin uses your home network meanwhile. (#67)
+
 ## [1.3.0] - 2026-12-31
 
 See your pool on one page, and hear about it when something looks wrong.
