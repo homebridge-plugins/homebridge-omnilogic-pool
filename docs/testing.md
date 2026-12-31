@@ -42,8 +42,12 @@ read it before you post it.
 | Whether spillover works, and how the controller reports it (`valvePosition`, `whyFilterIsOn`) | Turn spillover on and off in Hayward's app while Debug Logging is on |
 | What a fire pit is called (`Function`) | Restart Homebridge |
 | Whether the chlorinator reports on and off (`enable`) | Turn it on and off in Hayward's app |
+| Whether we read the chlorinator's codes correctly (`chlrAlert`, `chlrError`) | A log, and what Hayward's app shows at that time: low salt, for example, or no problem at all |
 | How an offline controller looks (`Backyard`, `status`) | Have a log from before and after it goes offline |
 | Whether the heater says when it is burning (`heaterState`) | A log while it heats, and one after it reaches its temperature |
+| Whether the controller says that it runs the pump to protect the pipes from frost (`whyFilterIsOn`) | A log from a freezing day while the pump runs by itself |
+| Whether a spa that shares its pump with the pool reports the right temperature (`waterTemp`) | A log of a full warm-up |
+| How lights and relays that belong to the yard report on and off (`relayState`) | Turn a yard light on and off in Hayward's app |
 
 ## The home network, with the pool closed
 

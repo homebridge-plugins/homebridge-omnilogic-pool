@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { chlorinatorNews } from './chlorinator-codes';
 import { isSafeValue } from './log-privacy';
 import { BackyardTopology, TelemetrySnapshot } from './omnilogic-api';
 import { readAddress } from './pool-api';
@@ -98,7 +99,13 @@ function equipment({ topology, telemetry }: ReportInput): string[] {
       ['Filter', bow.filters], ['Pump', bow.pumps], ['Light', bow.lights],
       ['Chlorinator', bow.chlorinators], ['Relay', bow.relays],
     ] as const) {
-      for (const e of list) out.push(line(kind, e));
+      for (const e of list) {
+        out.push(line(kind, e));
+        if (kind !== 'Chlorinator') continue;
+        const { problems, normal } = chlorinatorNews(telemetry?.byId.get(e.systemId));
+        const says = [...problems, ...normal].join(', ');
+        if (says) out.push(`    Its codes seem to mean: ${says}`);
+      }
     }
   }
   for (const y of topology.yard) {
