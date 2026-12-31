@@ -48,6 +48,8 @@ its port (UDP 10444) on your router.
   same way. Fire features still can't be turned on.
 - **The chlorinator and spillover can only be turned off,** not on, until Hayward is
   back.
+- **Pump Stopped, Heater Left On and Pool Offline** keep working from the
+  controller's own status.
 - **Pool Needs Attention can't see alarms,** because they only come from Hayward.
   It shows No Response, unless service mode is on.
 

@@ -30,6 +30,12 @@ export interface OmniLogicPlatformConfig extends PlatformConfig {
   showSpaReady?: boolean;
   /** A contact sensor that opens when the controller reports a problem. */
   showPoolAlert?: boolean;
+  /** A contact sensor that opens when no filter pump ran for this many hours. */
+  pumpAlertHours?: number;
+  /** The same for a heater that stayed switched on. */
+  heaterAlertHours?: number;
+  /** A contact sensor that opens when there is no pool status. */
+  showOfflineAlert?: boolean;
   /** Turn equipment off this long after Apple Home turned it on. */
   offTimers?: { equipmentId?: number; minutes?: number }[];
   /** The controller on the home network, for when Hayward can't be reached. */
@@ -59,7 +65,7 @@ export interface ReportedFacts {
 }
 
 export interface AccessoryContext {
-  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert' | 'spillover' | 'theme';
+  kind: 'heater' | 'light' | 'pump' | 'filter' | 'chlorinator' | 'relay' | 'temperature' | 'airTemperature' | 'spaReady' | 'poolAlert' | 'pumpAlert' | 'heaterAlert' | 'offlineAlert' | 'spillover' | 'theme';
   mspSystemId: number;
   bowId: number;
   equipmentId: number;
@@ -89,7 +95,12 @@ export interface AccessoryContext {
   spillSettled?: boolean;
   /** The setpoint (°F) that Spa Ready already announced. */
   announcedF?: number;
-  /** Whether Pool Needs Attention is open, so a restart doesn't repeat it. */
+  /** The equipment an alert watches. */
+  watchedIds?: number[];
+  /** Since when it lasts, and when that was last seen. */
+  watchSince?: number;
+  watchSeenAt?: number;
+  /** Whether an alert is open, so a restart doesn't repeat it. */
   alertOpen?: boolean;
   /** It opened for service mode only, with no alarm known. */
   alertForService?: boolean;

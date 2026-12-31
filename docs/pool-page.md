@@ -1,5 +1,7 @@
 # The pool page
 
+**You need version 1.3.0-beta.1 or newer.**
+
 A page on your home network that shows your pool at a glance, on any phone,
 tablet or computer at home. It is only in the test version for now.
 

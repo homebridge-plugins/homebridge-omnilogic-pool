@@ -60,6 +60,7 @@ Your equipment is found and added for you.
 | Air temperature, if you choose | Temperature sensor | See it, if your controller has a sensor |
 | Spa Ready, if you choose | Contact sensor | [Get a notification when the spa is hot](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#get-a-notification-when-the-spa-is-hot) |
 | Pool Needs Attention, if you choose | Contact sensor | Get a notification when Hayward lists an alarm, or service mode is left on |
+| Pump Stopped, Heater Left On and Pool Offline, if you choose (1.3.0 beta) | Contact sensors | [Get a notification](https://github.com/kzaky/OmniLogic/blob/main/docs/automations.md#tell-me-when-something-is-wrong) when the filter pump hasn't run, a heater stays switched on, or the plugin can't get your pool's status |
 
 **Turn things off by themselves:** set a time for any light, pump, heater or
 waterfall under **Turn Off After a Set Time**. It counts from when you turn it on
@@ -73,6 +74,9 @@ get a switch for each.
 [More about light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md)
 
 ## See your pool on one page
+
+**In the 1.3.0 beta.** To get it, open the plugin's menu in Homebridge, choose
+**Manage Version** and pick the newest beta.
 
 <p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page.jpg" width="560" alt="The pool page in light and dark: the spa at 97 degrees, heating to 102, ready about 7:45 PM, above a list of the heater, light, fire bowls, jets and pump"></p>
 
@@ -133,6 +137,9 @@ under **All settings**, or in `config.json` under the platform `OmniLogicPool`.
 | `showAirTemperature` | `false` | Show the air temperature |
 | `showSpaReady` | `false` | Add the Spa Ready sensor |
 | `showPoolAlert` | `false` | Add the Pool Needs Attention sensor |
+| `pumpAlertHours` | none | Add a Pump Stopped sensor that opens when the filter pump hasn't run for this many hours, 1 to 168 |
+| `heaterAlertHours` | none | Add a Heater Left On sensor that opens after this many hours, 1 to 168 |
+| `showOfflineAlert` | `false` | Add the Pool Offline sensor |
 | `offTimers` | `[]` | Turn equipment off after a while, such as `[{"equipmentId": 5, "minutes": 60}]` |
 | `showFireFeatures` | `false` | Show fire pits and similar, off only |
 | `notFireEquipmentIds` | `[]` | Equipment that only sounds like a fire feature |

@@ -721,6 +721,25 @@ describe('a restart without the internet', () => {
     assert.equal(await read('Waterfall', 'Switch', 'On'), false);
   });
 
+  it('knows the pool, and can turn things off, with every extra tile on', async () => {
+    const all = {
+      ...HOME, showAirTemperature: true, showSpaReady: true, showPoolAlert: true, spilloverIds: [1],
+      pumpAlertHours: 24, heaterAlertHours: 6, showOfflineAlert: true,
+    };
+    use(all);
+    await launch();
+    assert.ok(['Pool Pump Stopped', 'Pool Heater Left On', 'Pool Offline'].every((n) => names().includes(n)));
+    cloud.state.heater = 'yes';
+    restart(all);
+    cloudDown();
+    forgetSession();
+    await launch();
+    await pass(MIN);
+    assert.equal(route(), 'home');
+    assert.equal(await tap('Pool Heater', 'Thermostat', 'TargetHeatingCoolingState', 0), 'done');
+    assert.equal(cloud.state.heater, 'no');
+  });
+
   it('keeps tiles that the home network leaves out', async () => {
     cloud.msp = BIG_POOL;
     use({ showAirTemperature: true });
@@ -1509,6 +1528,9 @@ describe('the Check button', () => {
     for (const [address, message] of [
       ['', /leave it empty/], [null, /leave it empty/], ['http://x', /not an IP address/], ['8.8.8.8', /home network/],
     ] as const) assert.match((await check({ address, tiles: tiles() })).message, message);
+    assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles() }), { ok: true, themes: [] });
+    use({ pumpAlertHours: 24, heaterAlertHours: 6, showOfflineAlert: true });
+    await launch();
     assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles() }), { ok: true, themes: [] });
     pool.themes = themeXml(40, 'Party', step('SetUIEquipmentCmd', { EquipmentID: 5, IsOn: 1 })) + themeXml(41, 'Odd', '');
     assert.deepEqual(await check({ address: '127.0.0.1', tiles: tiles(), config: { notFireEquipmentIds: [5] } }), {
