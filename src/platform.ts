@@ -30,6 +30,7 @@ import type { ThemeTiles } from './theme-tiles';
 import { ADDRESS_HINT, NotHereError, PoolApi, isAddress, readAddress } from './pool-api';
 import { AccessoryContext, OmniLogicPlatformConfig, ReportedFacts } from './types';
 import { TokenStore } from './token-store';
+import { ChlorinatorLog } from './chlorinator-codes';
 import { showsForLight, unavailableShows } from './light-shows';
 import { HeaterAccessory } from './accessories/heater-accessory';
 import { LightAccessory } from './accessories/light-accessory';
@@ -106,6 +107,7 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
   private pollFailures = 0;
   /** `count` is undefined until Hayward answers, and when that is too old. */
   readonly alarms: { count?: number; failing: boolean } = { failing: false };
+  private readonly chlorinatorLog = new ChlorinatorLog((line) => this.log.info(line));
   private readonly offTimers = new Map<number, number>();
   private offTimerCheck: NodeJS.Timeout | null = null;
   /** Removed tiles whose equipment still has to be turned off. */
@@ -557,6 +559,9 @@ export class OmniLogicPlatform implements DynamicPlatformPlugin {
     this.latestTelemetry = snap;
     this.pageView?.note(snap, this.topology);
     this.checkServiceState(snap);
+    this.chlorinatorLog.note(this.topology?.bows.flatMap((b) => b.chlorinators.map((c) => ({
+      systemId: c.systemId, name: c.name || `${b.name} Chlorinator`,
+    }))) ?? [], snap.byId);
     for (const handler of this.handlers.values()) {
       try {
         handler.receive(snap);

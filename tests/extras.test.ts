@@ -376,6 +376,16 @@ describe('yard equipment (#57)', () => {
     assert.ok(!names().some((n) => /Path|Garden|Fire/.test(n)));
   });
 
+  it('leaves existing tiles as they are when yard equipment appears', async () => {
+    const ids = () => platform.accessories.map((a) => `${a.displayName} ${a.UUID}`).sort();
+    await discover();
+    const before = ids();
+    cloud.msp = MSP.replace('<Name>Home</Name>', '<Name>Home</Name><Relay><System-Id>30</System-Id><Name>Path Light</Name></Relay>');
+    restart();
+    await discover();
+    assert.deepEqual(ids(), before);
+  });
+
   for (const [node, on] of [
     ['relayState="1"', true], ['relayState="2"', true], ['relayState="3"', false],
     ['relayState="5"', false], ['switchState="1"', true], ['relayState="0" switchState="1"', false],
