@@ -922,7 +922,10 @@ describe('the same rules on both routes', () => {
     await tap('Pool Light', 'Lightbulb', 'On', true);
     pool.down = true;
     await pass(5 * MIN);
-    assert.equal(logs.filter((l) => l.includes('127.0.0.1') || l.includes(String(pool.port))).length, 0);
+    // The port is random, so it must not match part of a longer number, such
+    // as the 50200 in firmware R0502000.
+    const port = new RegExp(`(?<!\\d)${pool.port}(?!\\d)`);
+    assert.deepEqual(logs.filter((l) => l.includes('127.0.0.1') || port.test(l)), []);
     assert.equal(logged('controllerAddress: set').length, 1);
   });
 });
