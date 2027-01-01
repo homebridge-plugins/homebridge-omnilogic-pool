@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The plugin is now called `@homebridge-plugins/homebridge-omnilogic-pool`, and is co-maintained with Homebridge.
+
 ## [1.4.0] - 2027-01-01
 
 ### New

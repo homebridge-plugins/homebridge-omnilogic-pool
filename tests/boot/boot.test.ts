@@ -86,7 +86,7 @@ for (const version of versions) {
         process.execPath,
         ['--require', preload, path.join(modules, 'homebridge', typeof bin === 'string' ? bin : bin.homebridge),
           '-U', storage, '-P', modules, '--strict-plugin-resolution', '-T', '-Q'],
-        { env: { PATH: process.env.PATH, HOME: storage, BOOT_PLUGIN: path.join(modules, 'homebridge-omnilogic-pool/package.json'), ...env } },
+        { env: { PATH: process.env.PATH, HOME: storage, BOOT_PLUGIN: path.join(modules, '@homebridge-plugins/homebridge-omnilogic-pool/package.json'), ...env } },
       );
       running.add(child);
       let output = '';
@@ -125,7 +125,7 @@ for (const version of versions) {
     test('without an entry in the settings', async () => {
       const hb = await start(newBridge([]));
       const log = await hb.stop();
-      assert.match(log, /Loaded plugin: homebridge-omnilogic-pool/);
+      assert.match(log, /Loaded plugin: @homebridge-plugins\/homebridge-omnilogic-pool/);
       assert.doesNotMatch(log, /\[boot-test\] request/);
     });
 
