@@ -175,7 +175,8 @@ the plugin starts.
 I maintain this on evenings and weekends. If it's useful to you,
 [sponsoring it](https://github.com/sponsors/kzaky) pays for equipment I don't
 own, so I can reproduce bugs on pools like yours instead of guessing. One-time
-amounts are welcome.
+amounts are welcome. Prefer a one-time tip without GitHub?
+[Ko-fi works too](https://ko-fi.com/kzaky).
 
 ## Help and contributing
 
