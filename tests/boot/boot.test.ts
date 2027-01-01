@@ -29,7 +29,7 @@ before(async () => {
   tarball = path.join(work, filename);
   const extra = files
     .map((f: { path: string }) => f.path)
-    .filter((f: string) => !/^(dist\/|homebridge-ui\/|pool-page\/|(package|config\.schema)\.json$|(README|CHANGELOG)\.md$|LICENSE$)/.test(f));
+    .filter((f: string) => !/^(dist\/|homebridge-ui\/|pool-page\/|(package|config\.schema)\.json$|(README|CHANGELOG)\.md$|(LICENSE|NOTICE)$)/.test(f));
   assert.deepEqual(extra, [], 'the package has files that users do not need');
 
   for (const file of ['fake-cloud.ts', 'fake-controller.ts', 'boot/preload.ts']) {
