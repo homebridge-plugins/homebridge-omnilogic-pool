@@ -23,7 +23,7 @@ Start with the Homebridge log. In Homebridge, open the plugin's menu and choose
 | `the controller address in your settings can't be used` | Your pool still works through Hayward. [Check the address](home-network.md#if-check-doesnt-work), or remove it |
 | `above the maximum of` | A heater is on and set warmer than your maximum. Someone may have set it at the controller. Turn it down there or in Apple Home |
 | `a check every ... seconds isn't possible` | Choose 15 to 600 seconds |
-| Values that can't be right, such as 62° air on a freezing day, and no line in the log | Your controller is probably offline, and Hayward is repeating its last values. Check whether Hayward's app shows the controller as online, then check its network connection and its date and time at the controller itself. The plugin can't detect this yet (#67) |
+| Values that can't be right, such as 62° air on a freezing day, and no line in the log | Your controller is probably offline, and Hayward is repeating its last values. Check whether Hayward's app shows the controller as online, then check its network connection and its date and time at the controller itself. Versions after 1.3.0 show No Response instead when Hayward marks the controller as offline (#67) |
 
 ## The log looks fine, but nothing is in Apple Home
 
@@ -32,6 +32,10 @@ the plugin's menu in Homebridge, show the child bridge's QR code and scan it
 with the Home app.
 
 ## Tiles show No Response
+
+If the log says that Hayward shows your pool controller as offline, check that
+the controller has power and is on your network. The tiles come back by
+themselves.
 
 The plugin hasn't heard from your controller for about two minutes. It recovers
 by itself when Hayward does. If Hayward's app works and the tiles don't recover

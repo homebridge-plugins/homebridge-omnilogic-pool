@@ -14,12 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   No owner has confirmed the codes yet, so it opens no alert: check Hayward's app,
   and [tell us if they match](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
 
+### Fixed
+
+- **An offline controller shows No Response instead of old values.** Hayward
+  keeps repeating the last status of a controller it can't reach. The plugin now
+  notices, says once in the log what to check, and recovers by itself. Timers
+  and alerts no longer trust those old values, *Pool Offline* opens, and with
+  your controller's address the plugin uses your home network meanwhile. (#67)
+
 ### Documentation
 
 - The pool page and the settings page were tried on a real Hayward account with
   the pool closed. [What was checked](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md#what-has-been-tried-on-a-real-pool)
-- The known problem with an offline controller (#67) is confirmed on a real
-  controller, with what Hayward sends meanwhile.
+- What Hayward sends while a real controller is offline is written down. (#67)
   [What we saw](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md#what-we-have-seen-on-a-real-controller)
 - Troubleshooting says what to check when values can't be right.
 

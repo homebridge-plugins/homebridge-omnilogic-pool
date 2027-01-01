@@ -101,11 +101,12 @@ address on the home network but no connection to Hayward's service.
 - `Backyard` stayed at `status=4 state=1`. Logs from other owners, with the
   controller online, show `status=1`.
 - `airTemp` stayed at 62. The controller's own screen read 33°F.
-- The tiles, the pool page and the alerts all treated these values as current.
+- In version 1.3.0, the tiles, the pool page and the alerts all treated these
+  values as current.
 
-So `status=4` may be how Hayward marks an offline controller. That isn't
-confirmed: we have no log of this controller while it was online. We still need
-one from before and after a controller goes offline, to see that the number
+So the plugin reads `status=4` as offline, unless the values keep changing. That
+isn't confirmed: we have no log of this controller while it was online. We still
+need one from before and after a controller goes offline, to see that the number
 changes. (#67)
 
 **The settings page and the pool page** worked on the same account that day:
