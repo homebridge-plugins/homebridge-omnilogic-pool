@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- The pool page and the settings page were tried on a real Hayward account with
+  the pool closed. [What was checked](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md#what-has-been-tried-on-a-real-pool)
+- The known problem with an offline controller (#67) is confirmed on a real
+  controller, with what Hayward sends meanwhile.
+  [What we saw](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md#what-we-have-seen-on-a-real-controller)
+- Troubleshooting says what to check when values can't be right.
+
 ### Security
 
 - Updated the tools used to build and test the plugin, clearing all 5 `npm audit`
