@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Khaled Zaky
+
 export const PLATFORM_NAME = 'OmniLogicPool';
 export const PLUGIN_NAME = '@homebridge-plugins/homebridge-omnilogic-pool';
 

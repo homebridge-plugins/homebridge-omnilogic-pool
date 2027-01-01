@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2027-01-01
+
+The plugin works the same as in 1.4.1, so there is nothing to change after you update.
+
+### Changed
+
+- The package now carries the full text of the Apache-2.0 licence. Before, the `LICENSE` file held a short notice and a link to it.
+- New `NOTICE` file with the copyright, where the plugin came from, the three open-source projects the local protocol code was written from, and the licence of the bundled Inter typeface. Anyone who redistributes the plugin has to keep it.
+- Source files carry a licence line.
+
 ## [1.4.1] - 2027-01-01
 
 The plugin works the same as in 1.4.0, so there is nothing to change after you update.

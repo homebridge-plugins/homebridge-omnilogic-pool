@@ -186,5 +186,6 @@ amounts are welcome. Prefer a one-time tip without GitHub?
 
 Unofficial. Not made, endorsed or supported by Hayward Industries, Inc.
 "Hayward" and "OmniLogic" are trademarks of their respective owners. Use it at
-your own risk. [Apache-2.0](https://github.com/homebridge-plugins/homebridge-omnilogic-pool/blob/main/LICENSE),
+your own risk. [Apache-2.0](https://github.com/homebridge-plugins/homebridge-omnilogic-pool/blob/main/LICENSE)
+([notice](https://github.com/homebridge-plugins/homebridge-omnilogic-pool/blob/main/NOTICE)),
 including the logo
