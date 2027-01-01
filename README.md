@@ -13,6 +13,7 @@ through Hayward's cloud, so it needs the internet.
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=flat-square&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/npm/l/homebridge-omnilogic-pool?style=flat-square)](https://github.com/kzaky/OmniLogic/blob/main/LICENSE)
+[![sponsor](https://img.shields.io/github/sponsors/kzaky?style=flat-square&logo=githubsponsors&label=sponsor)](https://github.com/sponsors/kzaky)
 
 [Siri](https://github.com/kzaky/OmniLogic/blob/main/docs/siri.md) ·
 [Light colors](https://github.com/kzaky/OmniLogic/blob/main/docs/light-colors.md) ·
@@ -168,6 +169,13 @@ the plugin starts.
 - Its log hides your login, address, controller address and site, and any value from Hayward it
   doesn't recognize. It does list your equipment by name and Equipment ID. Read
   a log before you post it.
+
+## Support this plugin
+
+I maintain this on evenings and weekends. If it's useful to you,
+[sponsoring it](https://github.com/sponsors/kzaky) pays for equipment I don't
+own, so I can reproduce bugs on pools like yours instead of guessing. One-time
+amounts are welcome.
 
 ## Help and contributing
 
