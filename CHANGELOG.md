@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### New
+
+- **The log and the support report say what your chlorinator seems to report**,
+  such as low salt or a cell that needs cleaning. The log says each problem once.
+  No owner has confirmed the codes yet, so it opens no alert: check Hayward's app,
+  and [tell us if they match](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md).
+
 ### Documentation
 
 - The pool page and the settings page were tried on a real Hayward account with
