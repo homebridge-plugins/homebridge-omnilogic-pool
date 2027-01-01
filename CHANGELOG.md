@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   controller, with what Hayward sends meanwhile.
   [What we saw](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md#what-we-have-seen-on-a-real-controller)
 - Troubleshooting says what to check when values can't be right.
+- The support links in the Homebridge UI, on npm and on GitHub now include Ko-fi
+  for one-time tips, next to GitHub Sponsors.
 
 ### Security
 
