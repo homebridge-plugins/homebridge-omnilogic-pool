@@ -71,6 +71,11 @@ for winter, in Chrome on a Mac:
   and "The water isn't being measured" while no water was flowing.
 - The page offered nothing to change.
 
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/pool-page-real.jpg" width="620" alt="The pool page on a real pool, closed for winter: the water isn't being measured, air 62 degrees, and the pool heater, filter pump and chlorinator all off"></p>
+
+This is that page. The controller was offline, so the 62° air is the old value
+Hayward kept repeating, not the weather that day.
+
 Not yet tried on a real pool: the page with equipment running, the time the
 water will be ready, a spa, and browsers other than Chrome. Those were tested
 on a simulated controller.

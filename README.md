@@ -38,6 +38,10 @@ You need [Homebridge](https://homebridge.io) 1.8 or newer, or 2, on Node.js
    app.
 
 Your equipment is found and added for you.
+
+<p align="center"><img src="https://raw.githubusercontent.com/kzaky/OmniLogic/main/assets/find-my-pool.jpg" width="520" alt="The settings page after pressing Find my pool: Found your pool, and four items that will appear in Apple Home: pool heater, filter pump, chlorinator and pool water temperature"></p>
+
+<p align="center"><em>The settings page on a real pool, closed for winter.</em></p>
 [Nothing appeared?](https://github.com/kzaky/OmniLogic/blob/main/docs/troubleshooting.md)
 
 ## What you get

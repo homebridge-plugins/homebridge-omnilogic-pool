@@ -98,15 +98,16 @@ address on the home network but no connection to Hayward's service.
 
 - Hayward answered every request normally (HTTP 200). 59 status replies in
   about an hour were identical.
-- `Backyard` stayed at `status=4 state=1`. Replies from other owners have
-  `status=1`.
+- `Backyard` stayed at `status=4 state=1`. Logs from other owners, with the
+  controller online, show `status=1`.
 - `airTemp` stayed at 62. The controller's own screen read 33°F.
 - In version 1.3.0, the tiles, the pool page and the alerts all treated these
   values as current.
 
-So the plugin reads `status=4` as offline, unless the values keep changing. We
-still need a log from the same controller while it is online, to confirm that the
-number changes. (#67)
+So the plugin reads `status=4` as offline, unless the values keep changing. That
+isn't confirmed: we have no log of this controller while it was online. We still
+need one from before and after a controller goes offline, to see that the number
+changes. (#67)
 
 **The settings page and the pool page** worked on the same account that day:
 **Find my pool** listed the heater, filter pump, chlorinator and water
