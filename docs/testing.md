@@ -98,13 +98,15 @@ address on the home network but no connection to Hayward's service.
 
 - Hayward answered every request normally (HTTP 200). 59 status replies in
   about an hour were identical.
-- `Backyard` stayed at `status=4 state=1`. Nothing in the reply said the
-  controller was offline.
+- `Backyard` stayed at `status=4 state=1`. Logs from other owners, with the
+  controller online, show `status=1`.
 - `airTemp` stayed at 62. The controller's own screen read 33°F.
 - The tiles, the pool page and the alerts all treated these values as current.
 
-So `status` alone doesn't show an offline controller. We still need a log from
-before and after one goes offline, to see whether any field changes. (#67)
+So `status=4` may be how Hayward marks an offline controller. That isn't
+confirmed: we have no log of this controller while it was online. We still need
+one from before and after a controller goes offline, to see that the number
+changes. (#67)
 
 **The settings page and the pool page** worked on the same account that day:
 **Find my pool** listed the heater, filter pump, chlorinator and water
