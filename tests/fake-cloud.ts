@@ -84,6 +84,7 @@ export class FakeCloud {
   relayNode = '';
   /** More equipment in the status. */
   extraStatus = '';
+  chlorinatorNode?: string;
   alarms = 0;
   alarmsDown = false;
   alarmsRefused = false;
@@ -125,7 +126,7 @@ export class FakeCloud {
       <VirtualHeater systemId="3" Current-Set-Point="${s.setpoint}" enable="${s.heater}"/>
       <ColorLogic-Light systemId="4" lightState="${s.lightState}" currentShow="${s.currentShow}" speed="4" brightness="${s.brightness}" specialEffect="0"/>
       ${this.relayNode || `<Relay systemId="5" relayState="${s.relay}"/>`}
-      <Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/><CSAD systemId="0" ph="" orp="" status="0" mode="0"/>${this.extraStatus}</STATUS>`;
+      ${this.chlorinatorNode ?? `<Chlorinator systemId="6" operatingMode="1" enable="${s.chlorinator}"/>`}<CSAD systemId="0" ph="" orp="" status="0" mode="0"/>${this.extraStatus}</STATUS>`;
   }
 
   async answerSignIn(config: InternalAxiosRequestConfig): Promise<any> {

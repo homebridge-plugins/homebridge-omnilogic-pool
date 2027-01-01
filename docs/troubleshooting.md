@@ -23,6 +23,7 @@ Start with the Homebridge log. In Homebridge, open the plugin's menu and choose
 | `the controller address in your settings can't be used` | Your pool still works through Hayward. [Check the address](home-network.md#if-check-doesnt-work), or remove it |
 | `above the maximum of` | A heater is on and set warmer than your maximum. Someone may have set it at the controller. Turn it down there or in Apple Home |
 | `a check every ... seconds isn't possible` | Choose 15 to 600 seconds |
+| Values that can't be right, such as 62° air on a freezing day, and no line in the log | Your controller is probably offline, and Hayward is repeating its last values. Check whether Hayward's app shows the controller as online, then check its network connection and its date and time at the controller itself. Versions after 1.3.0 show No Response instead when Hayward marks the controller as offline (#67) |
 
 ## The log looks fine, but nothing is in Apple Home
 

@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and alerts no longer trust those old values, *Pool Offline* opens, and with
   your controller's address the plugin uses your home network meanwhile. (#67)
 
+### Documentation
+
+- The pool page and the settings page were tried on a real Hayward account with
+  the pool closed. [What was checked](https://github.com/kzaky/OmniLogic/blob/main/docs/pool-page.md#what-has-been-tried-on-a-real-pool)
+- What Hayward sends while a real controller is offline is written down. (#67)
+  [What we saw](https://github.com/kzaky/OmniLogic/blob/main/docs/testing.md#what-we-have-seen-on-a-real-controller)
+- Troubleshooting says what to check when values can't be right.
+
 ## [1.3.0] - 2026-12-31
 
 See your pool on one page, and hear about it when something looks wrong.

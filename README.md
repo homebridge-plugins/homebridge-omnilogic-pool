@@ -9,6 +9,7 @@ waterfall when guests arrive. If the OmniLogic app works for you, you have what
 you need. You don't have to look up your controller's address. It works
 through Hayward's cloud, so it needs the internet.
 
+[![Certified by Homebridge](https://img.shields.io/endpoint?style=flat-square&url=https%3A%2F%2Fraw.githubusercontent.com%2Fhomebridge%2Fplugins%2Flatest%2Fassets%2Fbadges%2Fhomebridge-omnilogic-pool.json)](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge)
 [![npm](https://img.shields.io/npm/v/homebridge-omnilogic-pool?style=flat-square&logo=npm)](https://www.npmjs.com/package/homebridge-omnilogic-pool)
 [![ci](https://img.shields.io/github/actions/workflow/status/kzaky/OmniLogic/ci.yml?branch=main&style=flat-square&label=ci)](https://github.com/kzaky/OmniLogic/actions/workflows/ci.yml)
 [![licence](https://img.shields.io/npm/l/homebridge-omnilogic-pool?style=flat-square)](https://github.com/kzaky/OmniLogic/blob/main/LICENSE)
